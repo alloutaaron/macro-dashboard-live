@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aaron.macro-data.sync</string>
+
+  <!-- Every hour while the Mac is awake (and at login), copy the latest master
+       Excel file from GitHub into ~/Documents/Claude - Co Work/Macro Data/.
+
+       NO SHELL IN THIS PATH: a launch agent running /bin/zsh cannot open files
+       in ~/Documents; the Python framework build can. Placeholders are filled
+       in by install_sync.sh. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__PYTHON__</string>
+    <string>__PROJECT__/sync_excel.py</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>SSL_CERT_FILE</key><string>__CERTIFI__</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>3600</integer>
+  <key>StandardOutPath</key><string>__PROJECT__/data/sync.out</string>
+  <key>StandardErrorPath</key><string>__PROJECT__/data/sync.err</string>
+  <key>WorkingDirectory</key><string>__PROJECT__</string>
+  <key>ProcessType</key><string>Background</string>
+</dict>
+</plist>
