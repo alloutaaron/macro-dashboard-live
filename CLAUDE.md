@@ -6,20 +6,49 @@ Aaron's Mac off. Public at https://alloutaaron.github.io/macro-dashboard-live/.
 
 ## How it runs
 
-`.github/workflows/refresh.yml` runs every 3 hours on a GitHub macOS machine:
-`fetch.py` -> `build_dashboard.py` -> `check_charts.py` (must pass, or nothing
-deploys) -> GitHub Pages. `check_panel.py` reports stale series but never blocks.
-`data/` is carried between runs with the Actions cache, so a source that fails
-falls back to its last good copy.
+`.github/workflows/refresh.yml` runs every 3 hours on a GitHub **Linux**
+machine (macOS machines queued 15 min and were cancelled, 2026-12-07):
+master Excel down from the Release -> `fetch.py` -> master back up ->
+`build_dashboard.py` -> `check_charts.py` (runs the page in Node; must pass, or
+nothing deploys) -> GitHub Pages. `check_panel.py` reports but never blocks.
+
+**The master Excel file** (`store.py`, `data/macro-data.xlsx`) holds every raw
+series since 2015 and only grows. It lives in the repo's `data` Release, not in
+git: https://github.com/alloutaaron/macro-dashboard-live/releases/download/data/macro-data.xlsx
+- Each run asks Yahoo for the last 10 days only; once every 7 days (or with
+  the Run workflow "full" box ticked) it re-downloads everything and logs what
+  changed in the Revisions sheet.
+- A source's newer value replaces an older one; a value a source drops is kept.
+- Checks before saving: a lost value, lost column, shrinking row count or future
+  date **blocks** the save and fails the run (the dashboard keeps its last good
+  version). Implausible jumps and series that stop arriving are warnings, in the
+  Checks sheet.
+- `sync_excel.py`, run hourly on Aaron's Mac by launchd
+  (`com.aaron.macro-data.sync`, installed by `./install_sync.sh`), copies it to
+  `~/Documents/Claude - Co Work/Macro Data/macro-data.xlsx`. Read-only.
 
 Run it now: Actions tab -> refresh -> Run workflow, or
-`gh workflow run refresh.yml`.
+`gh workflow run refresh.yml` (add `-f full=true` for a full re-download).
+
+## Things that need a yearly or occasional hand
+
+- **FOMC dates** are typed into `FOMC_ALL` in `dash_js2.py` from
+  federalreserve.gov; extend it when the Fed publishes the next year (it held
+  meetings through Nov 2027 as of 2026-12-07). Futures contract months roll on
+  their own (`_months` in `series.py`).
+- **ADB** stopped serving the US series and the yield-volatility download
+  (found 2026-12-07); one rejected country fails the whole request.
+- **IDR** comes from the ECB reference rate, not Yahoo, whose `IDR=X` printed
+  false 3-4% moves in Nov 2026.
 
 ## Locally
 
 Always `./run.sh <script>`, never bare `python3` (only the framework 3.12 Python
-has yfinance and certifi). `./run.sh serve.py` serves it with a working Refresh
-button at http://localhost:8765.
+has yfinance and certifi). A local `fetch.py` run reads and writes the master in
+`data/` but never uploads it; only the GitHub job updates the Release.
+To look at the page, serve the folder (the file is too big for the browser
+pane to open directly): the `dashboard-site-preview` entry in
+`../Macro Dashboard/.claude/launch.json`.
 
 ## Rules
 
