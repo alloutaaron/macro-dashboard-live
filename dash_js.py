@@ -30,9 +30,9 @@ const LIVE=(location.protocol==='http:'||location.protocol==='https:')&&
   msg.className='snap'+(days>3?' old':'');
   msg.textContent='SNAPSHOT · data to '+DATES[N-1]+
     (days===0?' · today':' · '+days+' day'+(days===1?'':'s')+' old')+
-    ' · to refresh, run  ./run.sh serve.py';
-  msg.title='A published page cannot fetch data: the host blocks outbound requests, '+
-    'so this is a copy frozen at '+P.refreshed+'. Serve it locally for a live Refresh button.';
+    ' · rebuilt every 3 hours';
+  msg.title='This page is rebuilt from fresh data every 3 hours; this copy was pulled at '+
+    P.refreshed+'. Reload the page to see the latest.';
   // The banner already carries the data date, so the stamp beside it repeated
   // itself. Leave the stamp with the one fact the banner does not state.
   const st=document.getElementById('stamp');
@@ -217,7 +217,9 @@ function draw(st){
     arr.forEach(s=>s.v.forEach(x=>{if(x!=null&&isFinite(x)){if(x<lo)lo=x;if(x>hi)hi=x;}}));
     if(!isFinite(lo)){lo=0;hi=1;}
     if(hi===lo){const e=Math.abs(lo||1)*.05||.5;hi=lo+e;lo=lo-e;}
-    const p=(hi-lo)*.09;return[lo-p,hi+p];};
+    // Padding never pushes data that is all zero-or-above below zero: it drew a
+    // "-384bn" gridline under reserves, TGA and ON RRP, none of which can be negative.
+    const p=(hi-lo)*.09;return[(lo>=0&&lo-p<0)?0:lo-p,hi+p];};
 
   let lo,hi;
   if(spec.stack){

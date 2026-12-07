@@ -6,7 +6,8 @@
 # Yahoo hiccup costs hours, not the day. If the chart check fails, nothing
 # deploys and the last good version stays live.
 #
-# Runs on macOS because check_charts.py drives the page with osascript.
+# Runs on Linux: macOS machines queued for 15 minutes and were cancelled on
+# 2026-12-07 ("capacity constraints"). check_charts.py runs the page in Node.
 name: refresh
 
 on:
@@ -30,7 +31,7 @@ concurrency:
 
 jobs:
   refresh:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
       TZ: Asia/Singapore   # the page's "pulled" stamp is local wall-clock
@@ -47,6 +48,10 @@ jobs:
           cache: pip
 
       - run: pip install -r requirements.txt
+
+      - uses: actions/setup-node@v4     # check_charts.py runs the page in Node
+        with:
+          node-version: "20"
 
       # fetch.py falls back to the last good copy of a series (data/<id>.csv)
       # when its source fails, and keeps calendar caches. This carries data/

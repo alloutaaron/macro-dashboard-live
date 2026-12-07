@@ -82,6 +82,11 @@ SERIES = [
  ("Corridor","fred","EFFR","EFFR","%",False),
  ("Corridor","fred","SOFR","SOFR","%",False),
  ("Corridor","fred","IORB","IORB","%",False),
+ # IOER is IORB under its old name: it ends 28 Jul 2021, IORB starts the next
+ # day at the same level. Joined, they give SOFR minus IORB from SOFR's first
+ # print (3 Apr 2018) for the seasonal chart. Discontinued, so check_panel.py
+ # reports it STALE; that is expected.
+ ("Corridor","fred","IOER","IOER (IORB before 29 Jul 2021)","%",False),
  ("Corridor","fred","RRPONTSYAWARD","ON RRP award rate","%",False),
  ("Corridor","fred","DPCREDIT","Discount window / SRF","%",False),
  ("Corridor","fred","DFEDTARU","Target range upper","%",False),
@@ -158,7 +163,14 @@ SERIES = [
  ("Asia FX","yf","THB=X","THB","per USD",True),
  ("Asia FX","yf","MYR=X","MYR","per USD",True),
  ("Asia FX","yf","CNY=X","CNY onshore","per USD",True),
- ("Asia FX","yf","IDR=X","IDR","per USD",True),
+ # IDR from the ECB's daily reference rate, not Yahoo: Yahoo's IDR=X
+ # alternated between ~17,500 and ~18,200 day to day in Nov 2026 (3-4% false
+ # moves; ECB steady at ~18,250). The ECB fixes once a day at ~16:00 CET, so
+ # at 08:30 SGT the latest point is yesterday's.
+ ("Asia FX","ecb","IDR-ECB","IDR","per USD",True),
+ # HKD trades in a 7.75-7.85 band against the dollar; where it sits in the
+ # band is a read on Hong Kong dollar liquidity.
+ ("Asia FX","yf","HKD=X","HKD","per USD",True),
  ("Asia FX","yf","PHP=X","PHP","per USD",True),
  ("Asia FX","yf","CNH=F","CNH offshore","per USD",True),
 
@@ -288,16 +300,34 @@ DERIVED = [
  ("Crude","BRENT-WTI","Brent minus WTI (front futures)","$/bbl","BZ=F","CL=F","diff"),
  ("Products","CRACK-GASO","Gasoline crack (RBOB x42 - Brent)","$/bbl","RB=F","BZ=F","crack"),
  ("Products","CRACK-DIST","Distillate crack (HO x42 - Brent)","$/bbl","HO=F","BZ=F","crack"),
+ # The 3-2-1 crack (three barrels of crude into two of gasoline and one of
+ # distillate) has three legs, so it is built in fetch.py, not here.
 ]
 
-# Fed funds futures strip -> implied policy path. Month codes are CME standard.
-FF_MONTHS = [("U26","Sep 2026"),("V26","Oct 2026"),("X26","Nov 2026"),("Z26","Dec 2026"),
-             ("F27","Jan 2027"),("G27","Feb 2027"),("H27","Mar 2027"),("J27","Apr 2027"),
-             ("K27","May 2027"),("M27","Jun 2027")]
+# Futures contract months, generated from today's date so they roll forward on
+# their own. They used to be typed in by hand and went stale: by 2026-12 three
+# fed funds and three Brent months had expired and failed every pull.
+import datetime as _dt
+_CODES, _NAMES = "FGHJKMNQUVXZ", "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
-# Brent futures curve: consecutive contract months for term structure and M1-M2.
-BRENT_MONTHS = [("X26","Nov 2026"),("Z26","Dec 2026"),("F27","Jan 2027"),("G27","Feb 2027"),
-                ("H27","Mar 2027"),("J27","Apr 2027"),("K27","May 2027"),("M27","Jun 2027")]
+
+def _months(first, count):
+    t = _dt.date.today(); out = []
+    for k in range(first, first + count):
+        y, m = t.year + (t.month - 1 + k) // 12, (t.month - 1 + k) % 12
+        out.append((f"{_CODES[m]}{y % 100:02d}", f"{_NAMES[m]} {y}"))
+    return out
+
+
+# Fed funds futures (ZQ): this month and the next 13, enough to price every FOMC
+# meeting a year ahead, plus the month after the last as an anchor. A ZQ
+# contract trades until the end of its own month.
+FF_MONTHS = _months(0, 14)
+
+# Brent futures (BZ): a month's contract expires at the end of the month two
+# before it, so the front contract is two months out. Nine consecutive months
+# give the term structure and the M1-M2 spread.
+BRENT_MONTHS = _months(2, 9)
 
 # Economic-calendar events mapped to the FRED series holding their history, so a
 # click on an event can show how that print has actually trended.
@@ -323,7 +353,9 @@ TV_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
 # Validated 2026-09-05 against FRED T10Y2Y on the US series: mean difference
 # -0.78bp over 167 days in 2026, max 5bp. Accurate enough to plot.
 ADB_BASE = "https://asianbondsonline.adb.org/downloads/standard_download_csv.php"
-ADB_ECONOMIES = ["US","CN","HK","ID","JP","KR","MY","PH","SG","TH","VN"]
+# "US" was dropped: by 2026-12-07 ADB answered 400 "Invalid download
+# parameters" to any request including it, which emptied the whole section.
+ADB_ECONOMIES = ["CN","HK","ID","JP","KR","MY","PH","SG","TH","VN"]
 ADB_NAMES = {"US":"United States","CN":"China","HK":"Hong Kong","ID":"Indonesia","JP":"Japan",
              "KR":"Korea","MY":"Malaysia","PH":"Philippines","SG":"Singapore","TH":"Thailand",
              "VN":"Viet Nam"}

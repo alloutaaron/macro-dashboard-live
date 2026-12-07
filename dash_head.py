@@ -138,7 +138,7 @@ svg{display:block;width:100%;height:auto}
 .snap.old{border-color:#E3A9A4;background:#FDF1F0;color:#8C2F28}
 
 /* fedwatch */
-.fw{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:4px 13px 12px}
+.fw{display:grid;grid-template-columns:1fr;gap:10px;padding:4px 13px 12px}
 @media(max-width:720px){.fw{grid-template-columns:1fr}}
 .mt{border:1px solid var(--rule);border-radius:3px;padding:9px 11px}
 .mt .dt{font-family:"IBM Plex Mono",monospace;font-size:10.5px;color:var(--faint)}

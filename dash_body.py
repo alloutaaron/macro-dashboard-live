@@ -23,22 +23,6 @@ BODY = r"""
  (plain scroll moves the page) · drag the left axis to stretch values · drag the date axis to stretch time
  · double-click resets</div>
 
- <h2 class="sec">Economic calendar</h2>
- <div class="card">
-  <div class="chead" style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap">
-   <div style="flex:1 1 260px"><h3>What's coming</h3><p id="calnote"></p></div>
-   <div id="cctry" style="display:flex;gap:4px;flex-wrap:wrap;max-width:640px"></div>
-  </div>
-  <div class="chead" style="padding-top:0"><div id="cimp" style="display:flex;gap:4px"></div></div>
-  <div class="cal">
-   <div>
-    <div class="evh"><span>When</span><span>Event</span><span>Actual</span><span>Forecast</span><span>Previous</span></div>
-    <div class="evlist" id="evlist"></div>
-   </div>
-   <div id="evchart" style="border-left:1px solid var(--gridS)"></div>
-  </div>
- </div>
-
  <h2 class="sec">Fed policy and money-market plumbing</h2>
  <div class="card" id="fedwatch">
   <div class="chead"><h3>What the fed funds futures price</h3>
@@ -54,10 +38,11 @@ BODY = r"""
  <div class="row c2" id="sec-rates"></div>
 
  <h2 class="sec">Asia rates</h2>
- <p class="sub" style="margin:0">Curve slope and yield volatility for 11 Asian economies from
- AsianBondsOnline (ADB), Bloomberg-sourced. Checked against FRED on the US series: mean difference 0.8bp
- across 167 days in 2026.</p>
- <div class="row c2" id="sec-asiarates"></div>
+ <p class="sub" style="margin:0">Curve slope for 10 Asian economies from AsianBondsOnline (ADB),
+ Bloomberg-sourced. Checked against FRED on ADB's US series in 2026: mean difference 0.8bp across
+ 167 days. ADB has since stopped serving the US series and its yield-volatility download
+ (both found 2026-12-07).</p>
+ <div class="row" id="sec-asiarates"></div>
 
  <h2 class="sec">Dollar and Asia FX</h2>
  <div class="row c2" id="sec-fx"></div>
@@ -65,14 +50,14 @@ BODY = r"""
 
  <h2 class="sec">Crude</h2>
  <div class="row c2" id="sec-crude"></div>
- <div class="row c2" id="sec-crude2"></div>
+ <div class="row" id="sec-crude2"></div>
 
  <h2 class="sec">Refined products and cracks</h2>
  <div class="row c2" id="sec-products"></div>
 
  <h2 class="sec">Metals and gas</h2>
- <div class="row c3" id="sec-metals-norm"></div>
- <div class="row c4" id="sec-metals-ind"></div>
+ <div class="row c2" id="sec-metals-norm"></div>
+ <div class="row c3" id="sec-metals-ind"></div>
 
  <h2 class="sec">Asia equities</h2>
  <div class="row c2" id="sec-asiaeq"></div>
@@ -80,6 +65,22 @@ BODY = r"""
 
  <h2 class="sec">The AI complex</h2>
  <div class="row c2" id="sec-ai"></div>
+
+ <h2 class="sec">Economic calendar</h2>
+ <div class="card">
+  <div class="chead" style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap">
+   <div style="flex:1 1 260px"><h3>What's coming</h3><p id="calnote"></p></div>
+   <div id="cctry" style="display:flex;gap:4px;flex-wrap:wrap;max-width:640px"></div>
+  </div>
+  <div class="chead" style="padding-top:0"><div id="cimp" style="display:flex;gap:4px"></div></div>
+  <div class="cal">
+   <div>
+    <div class="evh"><span>When</span><span>Event</span><span>Actual</span><span>Forecast</span><span>Previous</span></div>
+    <div class="evlist" id="evlist"></div>
+   </div>
+   <div id="evchart" style="border-left:1px solid var(--gridS)"></div>
+  </div>
+ </div>
 
  <div class="note" id="gaps"></div>
  <footer id="foot"></footer>

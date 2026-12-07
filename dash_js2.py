@@ -42,6 +42,163 @@ put('sec-fed',{title:'What drains reserves',
  note:'All three in $bn on one scale now. The ON RRP facility and the Treasury General Account absorb cash that would otherwise sit as bank reserves; reserves falling while these rise is the setup for funding stress.',
  keys:['WRBWFRBL','WTREGEN','RRPONTSYD'],unit:'$bn',h:245});
 
+// ---- SOFR minus IORB through the calendar year, one line per year.
+// Its own small renderer: every other chart shares one date axis, and a
+// seasonal chart needs months along the bottom instead. IORB before
+// 29 Jul 2021 is IOER (same rate, old name); SOFR starts 3 Apr 2018.
+// The y axis is set from the 1st-99th percentile of the visible years, so
+// the September 2019 repo spike (about +300bp) does not flatten every other
+// year into a line at zero; anything off scale is clipped and named.
+(function(){
+  const host=document.getElementById('sec-fed'); if(!host)return;
+  const so=S['SOFR'], ib=S['IORB'], io=S['IOER']; if(!so||!(ib||io))return;
+  const DIM=[31,28,31,30,31,30,31,31,30,31,30,31];
+  const byYear={};
+  for(let i=0;i<N;i++){
+    const s=so[i], r=(ib&&ib[i]!=null)?ib[i]:(io?io[i]:null);
+    if(s==null||r==null)continue;
+    const [y,m,d]=DATES[i].split('-').map(Number);
+    const f=(m-1+(d-1)/DIM[m-1])/12;                 // position through the year, 0..1
+    (byYear[y]=byYear[y]||[]).push({f,v:Math.round((s-r)*1000)/10,d:DATES[i]});
+  }
+  const years=Object.keys(byYear).map(Number).sort((a,b)=>a-b);
+  if(years.length<2)return;
+  const cur=years[years.length-1];
+  const col=y=>y===cur?'#B3261E':y===cur-1?'#0B5FA5':
+    ['#8B95A3','#6D28D9','#047857','#92400E','#0E7490','#BE185D','#4D7C0F','#9D174D'][(cur-2-y)%8];
+  // Older years start hidden: nine daily lines on one chart are unreadable.
+  // They are summarised by the band (10th-90th percentile of past years, week
+  // by week) and the median; any year can be switched back on from the legend.
+  const off={band:false,med:false};
+  years.forEach(y=>{if(y<cur-1)off[y]=true;});
+  const past=years.filter(y=>y<cur), NB=52, bk=[];
+  for(let b=0;b<NB;b++)bk.push([]);
+  past.forEach(y=>byYear[y].forEach(p=>bk[Math.min(NB-1,Math.floor(p.f*NB))].push(p.v)));
+  const pct=(a,q)=>a[Math.min(a.length-1,Math.floor(q*a.length))];
+  const band=bk.map((a,b)=>{if(a.length<3)return null;a.sort((x,y)=>x-y);
+    return {f:(b+.5)/NB,lo:pct(a,.1),md:pct(a,.5),hi:pct(a,.9)};});
+  const c=document.createElement('div'); c.className='card';
+  c.innerHTML='<div class="chead"><h3>SOFR minus IORB through the year</h3><p>In bp: '+cur+
+    ' in red, '+(cur-1)+' in blue, against the range of '+past[0]+'–'+past[past.length-1]+
+    ' (grey band: 10th–90th percentile week by week; dashed: median). Funding pressure gathers at '+
+    'month-, quarter- and especially year-end, when banks shrink balance sheets for reporting dates '+
+    'and repo rates jump. Before 29 Jul 2021 IORB is IOER, the same rate under its old name; SOFR '+
+    'starts in April 2018. Click a year to show it.</p></div>';
+  const body=document.createElement('div'); body.className='cbody';
+  const W=560,H=245,L=58,T=12,B=22,R=14;
+  const svg=el('svg',{viewBox:'0 0 '+W+' '+H}); body.appendChild(svg); c.appendChild(body);
+  const lg=document.createElement('div'); lg.className='legend'; c.appendChild(lg);
+  const sc=document.createElement('div'); sc.className='srcline';
+  sc.innerHTML=sourceLine({keys:['SOFR','IORB','IOER']}); c.appendChild(sc);
+  host.appendChild(c);
+  const tip=document.getElementById('tip');
+  let geom=null;
+
+  function draw(){
+    while(svg.firstChild)svg.removeChild(svg.firstChild);
+    const vis=years.filter(y=>!off[y]);
+    // The axis always fits this year and last in full (their year-end spikes
+    // are the point of the chart) and the band; an older year switched on is
+    // fitted only to its 1st-99th percentile, so 2019's +300bp is clipped
+    // and named rather than flattening everything else.
+    const core=[], extra=[];
+    vis.forEach(y=>byYear[y].forEach(p=>(y>=cur-1?core:extra).push(p.v)));
+    band.forEach(q=>{if(!q)return; if(!off.band)core.push(q.lo,q.hi); if(!off.med)core.push(q.md);});
+    extra.sort((a,b)=>a-b);
+    const q=p=>extra[Math.min(extra.length-1,Math.floor(p*extra.length))];
+    if(extra.length)core.push(q(0.01),q(0.99));
+    let lo=Math.min(...core,-5), hi=Math.max(...core,5);
+    const pad=(hi-lo)*.09; lo-=pad; hi+=pad;
+    const X=f=>L+f*(W-L-R), Y=v=>T+(hi-Math.max(lo,Math.min(hi,v)))/(hi-lo)*(H-T-B);
+    const d1=decs(hi-lo);
+    for(let g=0;g<=4;g++){
+      const val=lo+(hi-lo)*g/4,y=Y(val);
+      svg.appendChild(el('line',{x1:L,y1:y,x2:W-R,y2:y,class:'gl'}));
+      const t=el('text',{x:L-6,y:y+3,'text-anchor':'end',class:'ax'});
+      t.textContent=(val>0?'+':'')+val.toFixed(d1); svg.appendChild(t);
+    }
+    for(let m=0;m<12;m++){
+      const x=X(m/12);
+      svg.appendChild(el('line',{x1:x,y1:T,x2:x,y2:H-B,class:m%3===0?'glm':'gl'}));
+      const t=el('text',{x:X((m+.5)/12),y:H-7,'text-anchor':'middle',class:'ax'});
+      t.textContent=MON[m]; svg.appendChild(t);
+    }
+    if(lo<0&&hi>0){
+      svg.appendChild(el('line',{x1:L,y1:Y(0),x2:W-R,y2:Y(0),stroke:'#8B95A3','stroke-width':1,
+        'stroke-dasharray':'5 3',opacity:.7}));
+      const t=el('text',{x:L+4,y:Y(0)-3,class:'ax'}); t.setAttribute('fill','#8B95A3');
+      t.textContent='IORB — above this, cash is scarce'; svg.appendChild(t);
+    }
+    const bq=band.filter(Boolean);
+    if(!off.band&&bq.length){
+      let d='';
+      bq.forEach((q,i)=>{d+=(i?'L':'M')+X(q.f).toFixed(1)+' '+Y(q.hi).toFixed(1)+' ';});
+      bq.slice().reverse().forEach(q=>{d+='L'+X(q.f).toFixed(1)+' '+Y(q.lo).toFixed(1)+' ';});
+      svg.appendChild(el('path',{d:d+'Z',fill:'#8B95A3','fill-opacity':.22,stroke:'none'}));
+    }
+    if(!off.med&&bq.length){
+      let d=''; bq.forEach((q,i)=>{d+=(i?'L':'M')+X(q.f).toFixed(1)+' '+Y(q.md).toFixed(1)+' ';});
+      svg.appendChild(el('path',{d,class:'ln',stroke:'#5B6472','stroke-width':1.4,'stroke-dasharray':'4 3'}));
+    }
+    // older years first, so the current year is drawn on top
+    const clipped=[];
+    vis.slice().sort((a,b)=>(a===cur)-(b===cur)||(a===cur-1)-(b===cur-1)||a-b).forEach(y=>{
+      let d='',pen=false,prevF=-1,peak=null;
+      byYear[y].forEach(p=>{
+        if(pen&&p.f-prevF>0.03)pen=false;            // a gap of over ~10 days breaks the line
+        d+=(pen?'L':'M')+X(p.f).toFixed(1)+' '+Y(p.v).toFixed(1)+' '; pen=true; prevF=p.f;
+        if(p.v>hi||p.v<lo){if(peak==null||Math.abs(p.v)>Math.abs(peak))peak=p.v;}
+      });
+      if(peak!=null)clipped.push(y+' '+(peak>0?'+':'')+peak.toFixed(0)+'bp');
+      svg.appendChild(el('path',{d,class:'ln',stroke:col(y),
+        'stroke-width':y===cur?2.2:y===cur-1?1.6:1.0,opacity:y>=cur-1?1:.7}));
+    });
+    const cross=el('line',{x1:0,y1:T,x2:0,y2:H-B,class:'cross',opacity:0}); svg.appendChild(cross);
+    geom={X,cross,vis};
+    lg.innerHTML='';
+    [['band','<i style="background:#8B95A3;height:8px;opacity:.5"></i>'+past[0]+'–'+past[past.length-1]+' range'],
+     ['med','<i style="background:#5B6472"></i>median']].forEach(([k,h])=>{
+      const b=document.createElement('button'); b.className='lg'; b.type='button';
+      b.setAttribute('aria-pressed',off[k]?'false':'true'); b.innerHTML=h;
+      b.addEventListener('click',()=>{off[k]=!off[k];draw();}); lg.appendChild(b);});
+    years.forEach(y=>{
+      const pts=byYear[y], last=pts[pts.length-1].v;
+      const pk=pts.reduce((m,p)=>p.v>m?p.v:m,-Infinity);
+      const b=document.createElement('button'); b.className='lg'; b.type='button';
+      b.setAttribute('aria-pressed',off[y]?'false':'true');
+      b.title=y===cur?'latest '+(last>0?'+':'')+last.toFixed(1)+'bp':'';
+      b.innerHTML='<i style="background:'+col(y)+'"></i>'+y+' <b>peak '+(pk>0?'+':'')+pk.toFixed(0)+'</b>';
+      b.addEventListener('click',()=>{off[y]=!off[y];draw();});
+      lg.appendChild(b);
+    });
+    if(clipped.length){                 // named under the chart, never drawn over the lines
+      const s=document.createElement('span'); s.className='lg'; s.style.cursor='default';
+      s.style.color='#B3261E'; s.textContent='off scale: '+clipped.join(', ');
+      lg.appendChild(s);
+    }
+  }
+  svg.addEventListener('pointermove',ev=>{
+    if(!geom)return;
+    const bb=svg.getBoundingClientRect();
+    const f=Math.max(0,Math.min(1,((ev.clientX-bb.left)/bb.width*W-L)/(W-L-R)));
+    geom.cross.setAttribute('x1',geom.X(f)); geom.cross.setAttribute('x2',geom.X(f));
+    geom.cross.setAttribute('opacity',1);
+    const m=Math.min(11,Math.floor(f*12)), day=Math.min(DIM[m],Math.floor((f*12-m)*DIM[m])+1);
+    let html='<div class="d">'+day+' '+MON[m]+' (nearest business day)</div>';
+    geom.vis.slice().reverse().forEach(y=>{
+      let best=null; byYear[y].forEach(p=>{if(Math.abs(p.f-f)<0.012&&(!best||Math.abs(p.f-f)<Math.abs(best.f-f)))best=p;});
+      html+='<div class="r"><span><i style="background:'+col(y)+'"></i>'+y+'</span><b>'+
+        (best?(best.v>0?'+':'')+best.v.toFixed(1)+'bp':'–')+'</b></div>';
+    });
+    tip.innerHTML=html; tip.style.display='block';
+    tip.style.left=Math.min(window.innerWidth-tip.offsetWidth-12,ev.clientX+14)+'px';
+    tip.style.top=Math.max(8,Math.min(window.innerHeight-tip.offsetHeight-8,ev.clientY-12))+'px';
+  });
+  svg.addEventListener('pointerleave',()=>{tip.style.display='none';
+    if(geom)geom.cross.setAttribute('opacity',0);});
+  draw();
+})();
+
 put('sec-bs',{title:'Fed balance sheet — assets',
  keys:['WSHOTSL','WSHOMCB','WALCL'],stack:['WSHOTSL','WSHOMCB'],unit:'$bn',h:220,
  note:'Treasuries and MBS stacked; the line is total assets, so the gap above the stack is everything else the Fed holds.'});
@@ -54,46 +211,119 @@ put('sec-rates',{title:'Treasury curve levels',
  keys:['DGS3MO','DGS2','DGS5','DGS10','DGS30'],unit:'%',h:240,
  note:'2y carries the market’s read on policy; 30y carries the term structure.'});
 put('sec-rates',{title:'Curve spreads',
- keys:['T10Y2Y','DGS30-DGS5','DGS10-DGS3MO','FWD10Y10Y'],axis2:['FWD10Y10Y'],unit:'%',h:240,
- note:'2s10s, 5s30s and 3m10y on the left; the 10y10y forward (2×20y − 10y) on the right — the far-forward rate, which strips near-term policy out of the long end.'});
+ keys:['T10Y2Y','DGS30-DGS5','FWD10Y10Y'],axis2:['FWD10Y10Y'],unit:'%',h:240,
+ note:'2s10s and 5s30s, the two most-traded curve trades, on the left; the 10y10y forward (2×20y − 10y) on the right — the far-forward rate, which strips near-term policy out of the long end.'});
+put('sec-rates',{title:'Curve butterflies',
+ keys:['FLY-2-5-10','FLY-2-10-30','FLY-5-10-30'],unit:'bp',h:240,
+ note:'2 × belly minus both wings, in bp. Above zero the belly yields more than the wings (belly cheap); a rising fly is the belly cheapening. A fly isolates curvature: it moves when the middle of the curve does something the ends do not.'});
 put('sec-rates',{title:'What the 10y is made of',
  keys:['DFII10','T10YIE','DGS10'],stack:['DFII10','T10YIE'],unit:'%',h:240,
  note:'Stacked: real 10y (blue) plus breakeven inflation (orange) sum to the nominal, drawn over the top. A move splits into real rates and inflation expectations. The ACM term premium used to sit here and was removed — it publishes about ten days in arrears, so it drew a flat line beside two live ones.'});
 put('sec-rates',{title:'Real yields across the curve',
  keys:['DFII5','DFII10','DFII30'],unit:'%',h:240});
 
+// ---- The Treasury curve as a shape: yield against maturity, today against a
+// week, a month and a year ago. Its own small renderer, because the x axis is
+// maturity, not date. Maturities are spaced by log of years so the short end
+// is not crushed into the left edge.
+(function(){
+  const host=document.getElementById('sec-rates'); if(!host)return;
+  const TEN=[['DGS1MO','1m',1/12],['DGS3MO','3m',.25],['DGS6MO','6m',.5],['DGS1','1y',1],
+             ['DGS2','2y',2],['DGS3','3y',3],['DGS5','5y',5],['DGS7','7y',7],['DGS10','10y',10],
+             ['DGS20','20y',20],['DGS30','30y',30]].filter(t=>S[t[0]]);
+  if(TEN.length<5)return;
+  // Anchor on the last day the yields were actually PUBLISHED, not the last
+  // row of the panel: the panel carries yields forward over gaps, and a curve
+  // labelled with today's date but drawn from Thursday's prints reads as live.
+  const real=TEN.map(t=>M[t[0]]&&M[t[0]].last_real).filter(Boolean).sort();
+  const lastPub=real.length?real[real.length-1]:DATES[N-1];
+  let i0=N-1; while(i0>0&&DATES[i0]>lastPub)i0--;
+  const back=days=>{const t=new Date(DATES[i0]+'T00:00:00Z');t.setUTCDate(t.getUTCDate()-days);
+    const iso=t.toISOString().slice(0,10);let i=i0;while(i>0&&DATES[i]>iso)i--;return i;};
+  const snaps=[['latest',i0,'#B3261E',2.2],['1 week ago',back(7),'#0B5FA5',1.4],
+               ['1 month ago',back(30),'#047857',1.4],['1 year ago',back(365),'#8B95A3',1.4]];
+  const off={};
+  const c=document.createElement('div'); c.className='card';
+  c.innerHTML='<div class="chead"><h3>The Treasury curve: today against before</h3><p>Yield by '+
+    'maturity, 1 month to 30 years, on '+DATES[i0]+' and a week, a month and a year earlier. A '+
+    'parallel move is a level change; a twist is the curve steepening or flattening. Maturities are '+
+    'spaced on a log scale so the bills stay readable. Click a date to hide it.</p></div>';
+  const body=document.createElement('div'); body.className='cbody';
+  const W=560,H=240,L=58,T=12,B=22,R=14;
+  const svg=el('svg',{viewBox:'0 0 '+W+' '+H}); body.appendChild(svg); c.appendChild(body);
+  const lg=document.createElement('div'); lg.className='legend'; c.appendChild(lg);
+  const sc=document.createElement('div'); sc.className='srcline';
+  sc.innerHTML=sourceLine({keys:TEN.map(t=>t[0])}); c.appendChild(sc);
+  host.appendChild(c);
+  const lx=Math.log(TEN[0][2]), hx=Math.log(TEN[TEN.length-1][2]);
+  const X=y=>L+(Math.log(y)-lx)/(hx-lx)*(W-L-R);
+  function draw(){
+    while(svg.firstChild)svg.removeChild(svg.firstChild);
+    const pts=snaps.map(s=>({s,v:TEN.map(t=>S[t[0]][s[1]])}));
+    const all=[]; pts.filter(p=>!off[p.s[0]]).forEach(p=>p.v.forEach(v=>{if(v!=null)all.push(v);}));
+    let lo=Math.min(...all), hi=Math.max(...all); if(!isFinite(lo)){lo=0;hi=1;}
+    const pad=(hi-lo)*.09||.1; lo-=pad; hi+=pad;
+    const Y=v=>T+(hi-v)/(hi-lo)*(H-T-B), d1=decs(hi-lo);
+    for(let g=0;g<=4;g++){const val=lo+(hi-lo)*g/4,y=Y(val);
+      svg.appendChild(el('line',{x1:L,y1:y,x2:W-R,y2:y,class:'gl'}));
+      const t=el('text',{x:L-6,y:y+3,'text-anchor':'end',class:'ax'}); t.textContent=val.toFixed(d1);
+      svg.appendChild(t);}
+    TEN.forEach(t=>{const x=X(t[2]);
+      svg.appendChild(el('line',{x1:x,y1:T,x2:x,y2:H-B,class:'glm'}));
+      const tx=el('text',{x,y:H-7,'text-anchor':'middle',class:'ax'}); tx.textContent=t[1];
+      svg.appendChild(tx);});
+    pts.slice().reverse().forEach(p=>{ if(off[p.s[0]])return;
+      let d='',pen=false;
+      p.v.forEach((v,j)=>{if(v==null){pen=false;return;}
+        d+=(pen?'L':'M')+X(TEN[j][2]).toFixed(1)+' '+Y(v).toFixed(1)+' ';pen=true;
+        svg.appendChild(el('circle',{cx:X(TEN[j][2]),cy:Y(v),r:p.s[0]==='latest'?2.4:1.6,fill:p.s[2]}));});
+      svg.appendChild(el('path',{d,class:'ln',stroke:p.s[2],'stroke-width':p.s[3]}));});
+    lg.innerHTML='';
+    pts.forEach(p=>{const b=document.createElement('button'); b.className='lg'; b.type='button';
+      b.setAttribute('aria-pressed',off[p.s[0]]?'false':'true');
+      const v10=p.v[TEN.findIndex(t=>t[0]==='DGS10')];
+      b.innerHTML='<i style="background:'+p.s[2]+'"></i>'+p.s[0]+' ('+DATES[p.s[1]]+') <b>10y '+
+        (v10==null?'–':v10.toFixed(2))+'</b>';
+      b.addEventListener('click',()=>{off[p.s[0]]=!off[p.s[0]];draw();}); lg.appendChild(b);});
+  }
+  draw();
+})();
+
 // ---------------------------------------------------------------- FX
 put('sec-fx',{title:'Dollar and speculative positioning',
  note:'DXY on the left; CFTC net non-commercial positioning in the dollar index on the right, in contracts — leveraged funds and asset managers, long minus short. Weekly Tuesday snapshot released Friday, so it lags price by up to a week. Crowded longs unwinding often turns the dollar before the macro does.',
  keys:['DX-Y.NYB','CFTC-USD-LEV','CFTC-USD-AM'],axis2:['CFTC-USD-LEV','CFTC-USD-AM'],h:255,unit:'idx'});
+put('sec-fx',{title:'Precious metals',keys:['GC=F','SI=F','PL=F','PA=F'],rebase:true,h:255,
+ note:'Rebased over the visible range. Gold in particular trades like a currency — the one with no central bank — so it sits here beside the dollar rather than with industrial metals.'});
 
-// Yahoo ids (see the note on the % bar list). MYR and PHP were absent from this
-// row altogether even though the panel carries both.
+// Yahoo ids (see the note on the % bar list), except IDR, which comes from the
+// ECB because Yahoo's IDR=X printed false 3-4% moves in Nov 2026.
 [['JPY=X','USD/JPY'],['KRW=X','USD/KRW'],['TWD=X','USD/TWD'],['SGD=X','USD/SGD'],
- ['CNY=X','USD/CNY onshore'],['CNH=F','USD/CNH offshore'],['INR=X','USD/INR'],
- ['IDR=X','USD/IDR'],['THB=X','USD/THB'],['MYR=X','USD/MYR'],['PHP=X','USD/PHP']]
+ ['CNY=X','USD/CNY onshore'],['CNH=F','USD/CNH offshore'],['HKD=X','USD/HKD (7.75–7.85 band)'],
+ ['INR=X','USD/INR'],['IDR-ECB','USD/IDR (ECB fix)'],['THB=X','USD/THB'],['MYR=X','USD/MYR'],
+ ['PHP=X','USD/PHP']]
  .forEach(([k,t])=>put('sec-fxlevels',{title:t,keys:[k],raw:true,h:155}));
 
 // ---------------------------------------------------------------- crude
 put('sec-crude',{title:'Brent and WTI front futures',keys:['BZ=F','CL=F'],unit:'$/bbl',h:225,
  note:'The two liquid benchmarks on one axis. This is what news pages mean by “oil price”.'});
 put('sec-crude2',{title:'Time spreads',
- keys:['BRENT-WTI','BRENT-M1M2'],unit:'$/bbl',h:230,
- note:'Brent minus WTI (the transatlantic differential) the spread between the first two Brent contracts still trading (named in the legend) — positive is backwardation, the shape that pays to roll. The two spot-minus-front lines were removed: EIA publishes its physical assessments two to four days late, so a lagged spot against a live future produced a basis that was mostly staleness.'});
+ keys:['BRENT-WTI','BRENT-M1M2'],axis2:['BRENT-M1M2'],unit:'$/bbl',h:230,
+ note:'Brent minus WTI (the transatlantic differential, left) and the spread between the first two Brent contracts still trading (named in the legend, right) — positive is backwardation, the shape that pays to roll. Two axes because the calendar spread is a fraction of the transatlantic one. The two spot-minus-front lines were removed: EIA publishes its physical assessments two to four days late, so a lagged spot against a live future produced a basis that was mostly staleness.'});
 put('sec-products',{title:'Product prices',
  keys:['RB=F','HO=F'],unit:'$/gal',h:230,
  note:'RBOB gasoline and heating-oil (ULSD) futures, which are the same-day legs the crack spreads below are built from. The EIA cash assessments that used to be drawn here — NY Harbor and US Gulf — publish two to four days in arrears and were removed. Singapore assessments are Platts and not public.'});
-put('sec-products',{title:'Crack spreads',keys:['CRACK-GASO','CRACK-DIST'],unit:'$/bbl',h:230,
- note:'Product converted to a barrel (×42 gal) minus Brent — the refining-margin proxy.'});
+put('sec-products',{title:'Crack spreads',keys:['CRACK-GASO','CRACK-DIST','CRACK-321'],unit:'$/bbl',h:230,
+ note:'Product converted to a barrel (×42 gal) minus Brent — the refining-margin proxy. The 3-2-1 crack is the blended margin of a typical refinery: three barrels of crude into two of gasoline and one of diesel.'});
 
 // ---------------------------------------------------------------- metals
 put('sec-metals-norm',{title:'Base metals',keys:['HG=F','ALI=F','DBB'],rebase:true,h:200,
  note:'Rebased — copper trades in $/lb, aluminium in $/t and DBB is a fund price, so levels cannot share an axis. CME zinc was dropped: it is thinly traded and its settles repeat for days, which drew a staircase rather than a price. LME licenses the liquid zinc and nickel prices, so there is no free substitute.'});
 put('sec-metals-norm',{title:'Bulks',keys:['TIO=F','HRC=F'],rebase:true,h:200,
  note:'SGX TSI iron ore 62% Fe and US hot-rolled coil. The DCE contract is not on a free feed; SGX is the cash-settled benchmark from your iron ore note.'});
-put('sec-metals-norm',{title:'Precious',keys:['GC=F','SI=F','PL=F','PA=F'],rebase:true,h:200});
+// Precious metals moved to the Dollar and Asia FX section (2026-12-07).
 [['HG=F','Copper'],['ALI=F','Aluminium'],['DBB','Base metals basket'],['TIO=F','Iron ore 62% Fe'],
- ['HRC=F','HRC steel'],['GC=F','Gold'],['SI=F','Silver'],['NG=F','Natural gas']]
+ ['HRC=F','HRC steel'],['NG=F','Natural gas']]
  .forEach(([k,t])=>put('sec-metals-ind',{title:t,keys:[k],h:155}));
 
 // ---------------------------------------------------------------- Asia equities
@@ -126,9 +356,21 @@ JS2 += r"""
 // The distribution at a later meeting is the convolution of those conditionals,
 // which is why December spreads across four target ranges, not two. An earlier
 // version reported only the single-meeting binary and so could never match CME.
-const FOMC=[{d:'2026-09-16',m:'U26',n:'Sep 16, 2026'},
-            {d:'2026-10-28',m:'V26',n:'Oct 28, 2026'},
-            {d:'2026-12-09',m:'Z26',n:'Dec 9, 2026'}];
+// Decision days (the second day of each meeting), from
+// https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm, checked
+// 2026-12-07. EXTEND THIS EACH YEAR when the Fed publishes the next calendar;
+// meetings already past are skipped automatically. m = the ZQ contract month.
+const FOMC_ALL=[{d:'2026-09-16',m:'U26'},{d:'2026-10-28',m:'V26'},{d:'2026-12-09',m:'Z26'},
+  {d:'2027-01-27',m:'F27'},{d:'2027-03-17',m:'H27'},{d:'2027-04-28',m:'J27'},
+  {d:'2027-06-09',m:'M27'},{d:'2027-07-28',m:'N27'},{d:'2027-09-15',m:'U27'},
+  {d:'2027-10-27',m:'V27'},{d:'2027-11-17',m:'X27'}];
+const FOMC=FOMC_ALL.filter(mt=>mt.d>=DATES[N-1]).map(mt=>{
+  const t=new Date(mt.d+'T00:00:00Z');
+  return Object.assign({n:MON[t.getUTCMonth()]+' '+t.getUTCDate()+', '+t.getUTCFullYear()},mt);});
+const MC='FGHJKMNQUVXZ';
+// the contract code for the month after / before a contract month
+const shiftM=(code,k)=>{let m=MC.indexOf(code[0])+k, y=+code.slice(1);
+  while(m>11){m-=12;y++;} while(m<0){m+=12;y--;} return MC[m]+String(y).padStart(2,'0');};
 function lastVal(k){const a=S[k];if(!a)return null;
   for(let i=a.length-1;i>=0;i--)if(a[i]!=null)return a[i];return null;}
 
@@ -138,46 +380,59 @@ function fedwatch(){
   const up=lastVal('DFEDTARU'), dn=lastVal('DFEDTARL'), effr=lastVal('EFFR');
   if(up==null||dn==null){host.innerHTML='<p class="empty">Target range unavailable.</p>';return;}
   const r0=(effr!=null?effr:(up+dn)/2);
-  // conditional probability of a move at each meeting
+  // CME's method, with anchors. A month with no meeting has one rate all month,
+  // so its contract IS that rate: it pins the rate after a meeting in the month
+  // before it, and the rate before a meeting in the month after it. Only where
+  // two meeting months are adjacent is the start rate chained from the previous
+  // meeting's result. The first meeting starts from today's EFFR.
+  const mtg=new Set(FOMC.map(mt=>mt.m));
   let prev=r0, cond=[];
-  FOMC.forEach(mt=>{
+  FOMC.forEach((mt,k)=>{
     const c=strip[mt.m]; if(!c){cond.push(null);return;}
-    const dt=new Date(mt.d+'T00:00:00');
-    const days=new Date(dt.getFullYear(),dt.getMonth()+1,0).getDate();
-    const dom=dt.getDate(), post=days-dom;
-    const exp = post>0 ? (c.implied*days - dom*prev)/post : prev;
-    cond.push({mt,c,exp,p:(exp-prev)/0.25});
-    prev=exp;
+    const t=new Date(mt.d+'T00:00:00Z');
+    const days=new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate();
+    const dom=t.getUTCDate(), post=days-dom;      // new rate takes effect the day after
+    const before=strip[shiftM(mt.m,-1)], after=strip[shiftM(mt.m,1)];
+    const start=(k>0&&!mtg.has(shiftM(mt.m,-1))&&before)?before.implied:prev;
+    const end=(!mtg.has(shiftM(mt.m,1))&&after)?after.implied
+             :(post>0?(c.implied*days-dom*start)/post:start);
+    cond.push({mt,c,exp:end,p:(end-start)/0.25});
+    prev=end;
   });
-  // convolve the conditionals into a distribution over cumulative 25bp steps
+  // convolve the conditionals into a distribution over cumulative 25bp steps;
+  // a move priced above 25bp splits between the two nearest whole steps
   let dist=new Map([[0,1]]);
-  let html='';
+  let html=''; const table=[];
   cond.forEach((cd,mi)=>{
     if(!cd)return;
-    const pm=Math.max(-1,Math.min(1,cd.p));       // one step per meeting
-    const mag=Math.abs(pm), dir=pm>=0?1:-1;
+    const pm=Math.max(-4,Math.min(4,cd.p));
+    const dir=pm>=0?1:-1, k0=Math.floor(Math.abs(pm)), fr=Math.abs(pm)-k0;
     const nd=new Map();
     dist.forEach((prob,steps)=>{
-      nd.set(steps,(nd.get(steps)||0)+prob*(1-mag));
-      nd.set(steps+dir,(nd.get(steps+dir)||0)+prob*mag);
+      nd.set(steps+dir*k0,(nd.get(steps+dir*k0)||0)+prob*(1-fr));
+      if(fr>0)nd.set(steps+dir*(k0+1),(nd.get(steps+dir*(k0+1))||0)+prob*fr);
     });
     dist=nd;
-    const rows=[...dist.entries()].filter(([,p])=>p>0.001).sort((a,b)=>a[0]-b[0]);
-    const cells=rows.map(([steps,prob])=>{
-      const lo=(dn+steps*0.25)*100, hi=(up+steps*0.25)*100;
-      const top=prob===Math.max(...rows.map(r=>r[1]));
-      return '<td'+(top?' class="hi"':'')+'>'+lo.toFixed(0)+'–'+hi.toFixed(0)+
-             '<br><span style="color:var(--dim)">'+(prob*100).toFixed(1)+'%</span></td>';
-    }).join('');
+    table.push({cd,dist:new Map(dist)});
+  });
+  // One fixed column per target range, as CME lays it out, so a range lines up
+  // down the meetings and the drift of the distribution reads at a glance.
+  const steps=[...new Set(table.flatMap(r=>[...r.dist.entries()].filter(([,p])=>p>=0.001)
+                                               .map(([s])=>s)))].sort((a,b)=>a-b);
+  const head=steps.map(s=>'<th>'+((dn+s*0.25)*100).toFixed(0)+'–'+((up+s*0.25)*100).toFixed(0)+
+    (s===0?'<br>(now)':'')+'</th>').join('');
+  table.forEach(({cd,dist})=>{
+    const top=Math.max(...dist.values());
+    const cells=steps.map(s=>{const p=dist.get(s)||0;
+      return p<0.001?'<td style="color:var(--faint)">–</td>'
+        :'<td'+(p===top?' class="hi"':'')+'>'+(p*100).toFixed(1)+'%</td>';}).join('');
     html+='<tr><td class="lft"><b>'+cd.mt.n+'</b><br><span style="color:var(--faint);'+
       'font-family:IBM Plex Mono,monospace;font-size:10px">ZQ'+cd.mt.m+' @ '+cd.c.price.toFixed(4)+
-      ' · implied '+cd.exp.toFixed(3)+'%</span></td>'+cells+'</tr>';
+      ' · rate after '+cd.exp.toFixed(3)+'%</span></td>'+cells+'</tr>';
   });
-  const maxCols=Math.max(...[...dist.keys()].map(()=>1),4);
-  host.innerHTML='<div style="padding:0 13px 10px;overflow-x:auto">'+
-    '<table class="cme"><thead><tr><th style="text-align:left">Meeting</th>'+
-    '<th colspan="'+Math.max(4,maxCols)+'">Target rate (bps) and probability</th></tr></thead>'+
-    '<tbody>'+html+'</tbody></table></div>'+
+  host.innerHTML='<div style="padding:0 0 10px;overflow-x:auto">'+
+    '<table class="cme"><thead><tr><th style="text-align:left">Meeting</th>'+head+
+    '</tr></thead><tbody>'+html+'</tbody></table></div>'+
     '<div class="hint">Current target '+(dn*100).toFixed(0)+'–'+(up*100).toFixed(0)+
     'bp, EFFR '+(effr!=null?effr.toFixed(2):'–')+'%. Derived here from the contract price, not taken '+
     'from CME: expect agreement within a point or two, since CME does not publish the EFFR path it '+
@@ -311,8 +566,8 @@ fedwatch();
   // not updated, so eight of the ten pairs resolved to nothing and were filtered
   // out silently — the card drew IDR and PHP alone, the only two already on Yahoo.
   const FX=[['KRW=X','KRW'],['TWD=X','TWD'],['SGD=X','SGD'],['JPY=X','JPY'],
-            ['IDR=X','IDR'],['INR=X','INR'],['THB=X','THB'],['MYR=X','MYR'],
-            ['PHP=X','PHP'],['CNY=X','CNY']];
+            ['IDR-ECB','IDR'],['INR=X','INR'],['THB=X','THB'],['MYR=X','MYR'],
+            ['PHP=X','PHP'],['CNY=X','CNY'],['HKD=X','HKD']];
   let fxSpan=DEFAULT_SPAN;
   const card=document.createElement('div'); card.className='card';
   card.innerHTML='<div class="chead"><h3>Asia FX against the dollar</h3><p id="fxbn"></p></div>'+
@@ -322,6 +577,7 @@ fedwatch();
     ['1:1D','3:3D','5:5D','30:1M','90:3M','180:6M','365:1Y','1825:5Y','0:ALL'].map(x=>{
       const[d,l]=x.split(':');
       return '<button class="t fxr" data-d="'+d+'">'+l+'</button>';}).join('')+'</div>';
+  card.style.gridColumn='1 / -1';      // full width, so the two charts below pair up
   host.insertBefore(card,host.firstChild);
   window.renderFxBars=function(){
     // a 1D window needs two observations, so step back fxSpan bars and add one

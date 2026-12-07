@@ -96,8 +96,8 @@ def main():
         yc.columns = every
 
     for group, src, sid, label, unit, inv in SERIES:
-        if src == "mof":
-            continue          # filled in below, straight from the issuer
+        if src in ("mof", "ecb"):
+            continue          # filled in below, straight from the issuer / ECB
         try:
             s = fred(sid) if src == "fred" else yc[sid].dropna()
             if src == "yf" and sid in known:
@@ -182,6 +182,22 @@ def main():
     except Exception as e:
         print(f"  Japan MOF failed: {type(e).__name__}")
 
+    # ---- FX the dashboard takes from the ECB reference rate instead of Yahoo
+    ecb_ids = {s[2]: s[2].split("-")[0] for s in SERIES if s[1] == "ecb"}
+    if ecb_ids:
+        try:
+            ecb_hist = sources.ecb_fx(start=START)
+            for sid, ccy in ecb_ids.items():
+                rows = ecb_hist.get(ccy, [])
+                if len(rows) >= 50:
+                    ok[sid] = pd.Series({pd.Timestamp(d): v for d, v in rows}).sort_index()
+                else:
+                    failed.append((sid, ccy, "ECB empty"))
+            print(f"  ECB reference: {', '.join(ecb_ids.values())} to "
+                  f"{max((r[-1][0] for r in ecb_hist.values()), default='?')}")
+        except Exception as e:
+            print(f"  ECB reference failed: {type(e).__name__}")
+
     print(f"  pulled {len(ok)}/{len(SERIES)}")
 
     # ---- lock this run into the master, check it, save it. A blocked check
@@ -229,7 +245,7 @@ def main():
         import sources
         ecb = sources.ecb_fx()
         pairs = {"KRW": "KRW=X", "SGD": "SGD=X", "JPY": "JPY=X", "INR": "INR=X",
-                 "THB": "THB=X", "MYR": "MYR=X", "CNY": "CNY=X", "IDR": "IDR=X",
+                 "THB": "THB=X", "MYR": "MYR=X", "CNY": "CNY=X",
                  "PHP": "PHP=X"}
         bad = []
         for ccy, tk in pairs.items():
@@ -368,6 +384,28 @@ def main():
         last_real["FWD10Y10Y"] = _derived_last("DGS20", "DGS10")
         meta["FWD10Y10Y"] = {"group": "Curve", "label": "10y10y forward", "unit": "%",
                              "invert": False, "src": "derived"}
+
+    # Butterflies, in bp: 2 x belly minus both wings. Positive means the belly
+    # yields more than the wings (belly cheap); a rising fly is the belly
+    # cheapening against the wings.
+    for key, label, (w1, belly, w2) in (("FLY-2-5-10", "2s5s10s fly", ("DGS2", "DGS5", "DGS10")),
+                                        ("FLY-2-10-30", "2s10s30s fly", ("DGS2", "DGS10", "DGS30")),
+                                        ("FLY-5-10-30", "5s10s30s fly", ("DGS5", "DGS10", "DGS30"))):
+        if {w1, belly, w2} <= set(panel.columns):
+            panel[key] = (2 * panel[belly] - panel[w1] - panel[w2]) * 100
+            derived_legs[key] = (w1, belly, w2)
+            last_real[key] = _derived_last(w1, belly, w2)
+            meta[key] = {"group": "Curve", "label": label, "unit": "bp",
+                         "invert": False, "src": "derived"}
+
+    # 3-2-1 crack vs Brent, $/bbl: (2 x RBOB + 1 x heating oil, each x42 gal)
+    # / 3 minus Brent. The same Brent basis as the two single-product cracks.
+    if {"RB=F", "HO=F", "BZ=F"} <= set(panel.columns):
+        panel["CRACK-321"] = (2 * panel["RB=F"] * 42 + panel["HO=F"] * 42) / 3 - panel["BZ=F"]
+        derived_legs["CRACK-321"] = ("RB=F", "HO=F", "BZ=F")
+        last_real["CRACK-321"] = _derived_last("RB=F", "HO=F", "BZ=F")
+        meta["CRACK-321"] = {"group": "Products", "label": "3-2-1 crack (vs Brent)",
+                             "unit": "$/bbl", "invert": False, "src": "derived"}
 
     panel = panel.dropna(axis=1, how="all")
 

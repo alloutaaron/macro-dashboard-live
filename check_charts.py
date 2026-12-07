@@ -22,15 +22,20 @@ result is legible — axis decimals, mixed magnitudes, a forced zero baseline.
 Those still need eyes. Treat a clean run as "nothing is empty", not "the page is
 good".
 """
-import json, re, subprocess, sys, tempfile
+import json, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PAGE = HERE / "dashboard.html"
 AS_JSON = "--json" in sys.argv
 
-SHIM = r"""ObjC.import('Foundation');
-function readFile(p){return $.NSString.stringWithContentsOfFileEncodingError(p,$.NSUTF8StringEncoding,null).js;}
+# Runs under Node.js (GitHub's Linux machines) or, where Node is absent, under
+# macOS's own JavaScript (osascript). Only the file read differs.
+SHIM = r"""var readFile;
+if(typeof require!=='undefined'){var fs=require('fs');
+  readFile=function(p){return fs.readFileSync(p,'utf8');};}
+else{ObjC.import('Foundation');
+  readFile=function(p){return $.NSString.stringWithContentsOfFileEncodingError(p,$.NSUTF8StringEncoding,null).js;};}
 var BASE='__BASE__';
 
 // ---- a DOM small enough to write and large enough to run this page
@@ -375,8 +380,10 @@ def main():
         (d / "page.js").write_text("\n".join(code))
         (d / "body.html").write_text(body)
         (d / "shim.js").write_text(SHIM.replace("__BASE__", str(d) + "/"))
-        r = subprocess.run(["osascript", "-l", "JavaScript", str(d / "shim.js")],
-                           capture_output=True, text=True)
+        node = shutil.which("node")
+        cmd = [node, str(d / "shim.js")] if node else \
+              ["osascript", "-l", "JavaScript", str(d / "shim.js")]
+        r = subprocess.run(cmd, capture_output=True, text=True)
 
     out = (r.stdout or "") + (r.stderr or "")
     if AS_JSON:
