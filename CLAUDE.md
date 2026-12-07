@@ -12,6 +12,11 @@ master Excel down from the Release -> `fetch.py` -> master back up ->
 `build_dashboard.py` -> `check_charts.py` (runs the page in Node; must pass, or
 nothing deploys) -> GitHub Pages. `check_panel.py` reports but never blocks.
 
+`panel.json` is published beside the page; the overnight note and the Overnight
+Tape download it (`../Macro Dashboard/get_panel.py`), so a series id they read
+must not be renamed without updating them. One run is timed for 06:17 SGT, an
+hour before the note.
+
 **The master Excel file** (`store.py`, `data/macro-data.xlsx`) holds every raw
 series since 2015 and only grows. It lives in the repo's `data` Release, not in
 git: https://github.com/alloutaaron/macro-dashboard-live/releases/download/data/macro-data.xlsx
