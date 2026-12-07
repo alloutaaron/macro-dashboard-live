@@ -1,0 +1,338 @@
+"""Registry of every tracked series: where it comes from and how to read it.
+
+`invert` matters for FX. FRED and Yahoo quote most Asian crosses as LOCAL PER
+USD, so the printed number FALLS when the currency strengthens. Inverting makes
+every FX line read the same way: up means the currency gained on the dollar.
+
+Sources, all free and keyless:
+  fred  https://fred.stlouisfed.org/graph/fredgraph.csv?id=<id>
+  yf    Yahoo Finance via yfinance
+"""
+
+# Where every number on the page comes from, with a link. The dashboard renders
+# this under each chart, so a reader never has to guess which feed a line is on.
+#
+# `src` in SERIES below is the FETCH route. It is not always the publisher: the
+# Treasury curve keeps its FRED-style ids (DGS2, DFII10) because a hundred charts
+# reference them, but the values come from Treasury directly. ISSUER_UST below
+# records that, and source_of() resolves the two.
+SOURCES = {
+ "ust":   ("U.S. Treasury",
+           "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/",
+           "Daily par yield curve (CMT) and real yield curve, published ~15:30 ET."),
+ "mof":   ("Japan Ministry of Finance",
+           "https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/",
+           "JGB interest rates, daily, 1Y to 40Y."),
+ "fred":  ("FRED, St. Louis Fed",
+           "https://fred.stlouisfed.org/series/",
+           "Re-publishes the Fed's H.4.1 and H.15 releases."),
+ "yf":    ("Yahoo Finance",
+           "https://finance.yahoo.com/quote/",
+           "Exchange closes and continuous quotes."),
+ "ecb":   ("European Central Bank, via Frankfurter",
+           "https://frankfurter.dev/",
+           "Daily euro reference rates, ~16:00 CET. Used to cross-check FX."),
+ "adb":   ("AsianBondsOnline (Asian Development Bank)",
+           "https://asianbondsonline.adb.org/",
+           "Asia local-currency benchmark yield spreads, previous trading day's bid."),
+ "cftc":  ("CFTC Commitments of Traders",
+           "https://publicreporting.cftc.gov/",
+           "Weekly: Tuesday positions, released Friday."),
+ "tv":    ("TradingView economic calendar",
+           "https://www.tradingview.com/economic-calendar/",
+           "Forward-looking calendar with forecast, previous and actual."),
+ "derived": ("Computed here",
+           "", "A spread or ratio built from the series named in the chart."),
+}
+
+# Ids that keep a FRED name but are pulled from Treasury itself.
+ISSUER_UST = {"DGS1", "DGS2", "DGS3", "DGS5", "DGS7", "DGS10", "DGS20", "DGS30",
+              "DGS1MO", "DGS2MO", "DGS3MO", "DGS6MO",
+              "DFII5", "DFII7", "DFII10", "DFII20", "DFII30"}
+
+
+def source_of(sid, src):
+    """(key, name, url) for one series id."""
+    if src == "mof":
+        key = "mof"
+    elif sid in ISSUER_UST:
+        key = "ust"
+    elif src in SOURCES:
+        key = src
+    else:
+        key = "derived"
+    name, base, _ = SOURCES[key]
+    if key == "fred":
+        return key, name, base + sid
+    if key == "yf":
+        return key, name, base + sid
+    return key, name, base
+
+
+# (group, source, id, label, unit, invert)
+SERIES = [
+ # ---------- Fed corridor and policy
+ # 5y5y forward inflation — what the market expects inflation to average over
+ # five years starting five years out. The cleanest read on whether a long-end
+ # selloff is an inflation story or something else. Verified 2026-09-17 at 2.31.
+ ("Inflation","fred","T5YIFR","5y5y forward inflation","%",False),
+ # US average retail gasoline, weekly. The pump price is where a crude shock
+ # becomes political. Verified 2026-09-17 at $4.319.
+ ("Products","fred","GASREGW","US pump gasoline (regular)","$/gal",False),
+ ("Corridor","fred","EFFR","EFFR","%",False),
+ ("Corridor","fred","SOFR","SOFR","%",False),
+ ("Corridor","fred","IORB","IORB","%",False),
+ ("Corridor","fred","RRPONTSYAWARD","ON RRP award rate","%",False),
+ ("Corridor","fred","DPCREDIT","Discount window / SRF","%",False),
+ ("Corridor","fred","DFEDTARU","Target range upper","%",False),
+ ("Corridor","fred","DFEDTARL","Target range lower","%",False),
+ ("Corridor","fred","OBFR","Overnight bank funding","%",False),
+ ("Corridor","fred","SOFR99","SOFR 99th pctile","%",False),
+
+ # ---------- Fed balance sheet
+ ("Balance sheet","fred","WSHOTSL","Treasury securities held","$mn",False),
+ ("Balance sheet","fred","WSHOMCB","MBS held","$mn",False),
+ ("Balance sheet","fred","WALCL","Total assets","$mn",False),
+ # WCICL, not WCURCIR. FRED carries both a week-AVERAGE and a Wednesday-LEVEL
+ # version of each H.4.1 line, and the average one was what we had. Checked
+ # against Bloomberg FARWCUR over 260 weeks on 2026-09-09: WCURCIR was off by a
+ # systematic -1.04bn, WCICL matched to a mean of -0.003bn (corr 0.999997).
+ ("Balance sheet","fred","WCICL","Currency in circulation","$mn",False),
+ ("Balance sheet","fred","WTREGEN","Treasury General Account","$mn",False),
+ # Same story, and it mattered far more here: reserve balances swing hard around
+ # quarter-ends, so a week average and a Wednesday level can differ by 300bn+.
+ # WRBWFRBL matched Bloomberg FARWBFRB EXACTLY over 260 weeks — mean diff 0.000,
+ # max 0.00, corr 1.000000.
+ ("Balance sheet","fred","WRBWFRBL","Bank reserves","$mn",False),
+ ("Balance sheet","fred","RRPONTSYD","ON RRP outstanding","$bn",False),
+
+ # ---------- Treasury curve
+ ("Curve","fred","DGS1","UST 1y","%",False),
+ ("Curve","fred","DGS2","UST 2y","%",False),
+ ("Curve","fred","DGS5","UST 5y","%",False),
+ ("Curve","fred","DGS7","UST 7y","%",False),
+ ("Curve","fred","DGS10","UST 10y","%",False),
+ ("Curve","fred","DGS20","UST 20y","%",False),
+ ("Curve","fred","DGS30","UST 30y","%",False),
+ ("Curve","fred","DGS3MO","UST 3m","%",False),
+ ("Curve","fred","T10Y2Y","2s10s","%",False),
+
+ # ---------- Japan government curve, straight from MOF's daily CSV.
+ # Real Asia yield LEVELS, free and next-day. ADB gives only the 2s10s spread;
+ # this gives the curve it is drawn from, and cross-checks ADB's Japan number.
+ ("Japan curve","mof","JGB2Y","JGB 2y","%",False),
+ ("Japan curve","mof","JGB5Y","JGB 5y","%",False),
+ ("Japan curve","mof","JGB10Y","JGB 10y","%",False),
+ ("Japan curve","mof","JGB20Y","JGB 20y","%",False),
+ ("Japan curve","mof","JGB30Y","JGB 30y","%",False),
+
+ # ---------- Yield decomposition
+ # Sourced from Treasury's own real-yield curve, not FRED's DFII* republication
+ # (measured 5 days behind on 2026-09-09 against the issuer's 1 day).
+ ("Decomposition","fred","DFII5","TIPS real 5y","%",False),
+ ("Decomposition","fred","DFII7","TIPS real 7y","%",False),
+ ("Decomposition","fred","DFII10","TIPS real 10y","%",False),
+ ("Decomposition","fred","DFII20","TIPS real 20y","%",False),
+ ("Decomposition","fred","DFII30","TIPS real 30y","%",False),
+ ("Decomposition","fred","T10YIE","10y breakeven","%",False),
+ # T5YIFR and THREEFYTP10 removed 2026-09-09: measured 5 and 10 days stale
+ # respectively, both beyond the one-day rule.
+
+ # ---------- Dollar
+ # DTWEXBGS and DTWEXAFEGS removed 2026-09-09: same weekly H.10 release as the
+ # DEX* block, so they were up to 10 days stale. DXY is same-day and covers the
+ # same question.
+ ("Dollar","yf","DX-Y.NYB","DXY","idx",False),
+
+ # ---------- Asia FX  (inverted: up = currency stronger)
+ # Yahoo, not FRED. FRED's H.10 block (DEXKOUS, DEXJPUS, ...) is a WEEKLY
+ # release and was measured 10 days stale on 2026-09-07, which drew every Asian
+ # cross as a flat line at a price that had moved 2.7%. Yahoo carries all of
+ # these same-day and agreed with FRED to ~0.3% on every date FRED was fresh.
+ # ECB reference rates cross-check these on every fetch; see check_fx().
+ ("Asia FX","yf","KRW=X","KRW","per USD",True),
+ ("Asia FX","yf","TWD=X","TWD","per USD",True),
+ ("Asia FX","yf","SGD=X","SGD","per USD",True),
+ ("Asia FX","yf","JPY=X","JPY","per USD",True),
+ ("Asia FX","yf","INR=X","INR","per USD",True),
+ ("Asia FX","yf","THB=X","THB","per USD",True),
+ ("Asia FX","yf","MYR=X","MYR","per USD",True),
+ ("Asia FX","yf","CNY=X","CNY onshore","per USD",True),
+ ("Asia FX","yf","IDR=X","IDR","per USD",True),
+ ("Asia FX","yf","PHP=X","PHP","per USD",True),
+ ("Asia FX","yf","CNH=F","CNH offshore","per USD",True),
+
+ # ---------- Crude
+ # The EIA spot assessments (DCOILBRENTEU, DCOILWTICO) were removed 2026-09-09:
+ # published T+2 to T+4, so they can never satisfy a one-day freshness rule, and
+ # a lagged assessment plotted beside a live future invites reading a stale
+ # basis as a real one. The futures are same-day.
+ ("Crude","yf","BZ=F","Brent front future","$/bbl",False),
+ ("Crude","yf","CL=F","WTI front future","$/bbl",False),
+
+ # ---------- Refined products (the crack legs)
+ # EIA product assessments removed 2026-09-09 for the same reason as crude spot.
+ # The crack spreads are built from the futures legs, which are same-day.
+ ("Products","yf","RB=F","RBOB gasoline future","$/gal",False),
+ ("Products","yf","HO=F","Heating oil future","$/gal",False),
+
+ # ---------- Gas
+ ("Gas","yf","NG=F","Nat gas (Henry Hub)","$/mmbtu",False),
+
+ # ---------- Base metals
+ ("Base metals","yf","HG=F","Copper","$/lb",False),
+ ("Base metals","yf","ALI=F","Aluminium","$/t",False),
+ # CME zinc (ZNC=F) removed: it is thinly traded, so settles repeat for days and
+ # the line renders as a staircase. LME publishes the liquid zinc price but
+ # licenses it, so there is no free feed. DBB is the liquid basket stand-in.
+ ("Base metals","yf","DBB","Base metals basket (DBB)","$",False),
+
+ # ---------- Bulks
+ ("Bulks","yf","TIO=F","Iron ore 62% Fe (SGX TSI)","$/t",False),
+ ("Bulks","yf","HRC=F","US hot-rolled coil steel","$/t",False),
+
+ # ---------- Precious and risk assets
+ ("Precious & risk","yf","GC=F","Gold","$/oz",False),
+ ("Precious & risk","yf","SI=F","Silver","$/oz",False),
+ ("Precious & risk","yf","PL=F","Platinum","$/oz",False),
+ ("Precious & risk","yf","PA=F","Palladium","$/oz",False),
+ ("Precious & risk","yf","BTC-USD","Bitcoin","$",False),
+ ("Precious & risk","yf","^GSPC","S&P 500","idx",False),
+ ("Precious & risk","yf","^VIX","VIX","idx",False),
+
+ # Volatility beyond equities. MOVE is implied vol on Treasury options and in
+ # a rates-led cycle it moves before equity vol does; VVIX is vol-of-vol, which
+ # tells you whether a VIX spike is real or a levered-ETF unwind.
+ # Verified free on Yahoo 2026-09-17: MOVE 80.73, VVIX 95.41.
+ ("Precious & risk","yf","^MOVE","MOVE (bond volatility)","idx",False),
+ ("Precious & risk","yf","^VVIX","VVIX (vol of vol)","idx",False),
+ # Equal-weight S&P. The gap to the cap-weighted index IS the "broadening out"
+ # trade, and it is invisible from ^GSPC alone. Verified 2026-09-17 at 212.28.
+ ("Precious & risk","yf","RSP","S&P 500 equal weight","$",False),
+
+ # ---------- the full sector strip. XLE, XLI and XLU sit elsewhere already.
+ ("Sectors","yf","XLF","Financials","$",False),
+ ("Sectors","yf","XLK","Technology","$",False),
+ ("Sectors","yf","XLV","Health care","$",False),
+ ("Sectors","yf","XLY","Consumer discretionary","$",False),
+ ("Sectors","yf","XLB","Materials","$",False),
+ ("Sectors","yf","XLP","Consumer staples","$",False),
+ ("Sectors","yf","XLRE","Real estate","$",False),
+ ("Sectors","yf","XLC","Communication services","$",False),
+
+ # ---------- Asia equities
+ ("Asia equities","yf","^KS11","KOSPI","idx",False),
+ ("Asia equities","yf","^TWII","TAIEX","idx",False),
+ ("Asia equities","yf","^N225","Nikkei 225","idx",False),
+ ("Asia equities","yf","^STI","Straits Times","idx",False),
+ ("Asia equities","yf","^HSI","Hang Seng","idx",False),
+ ("Asia equities","yf","^NSEI","Nifty 50","idx",False),
+ ("Asia equities","yf","^JKSE","Jakarta Composite","idx",False),
+ ("Asia equities","yf","ASHR","CSI 300 (ETF)","$",False),
+
+ # ---------- AI complex. ETFs, not single names: one stock's idiosyncratic
+ # move is not a sector rotation, and Micron at +900% flattened everything else.
+ ("AI complex","yf","SMH","Semis cap-weighted (SMH)","$",False),
+ ("AI complex","yf","XSD","Semis equal-weight (XSD)","$",False),
+ ("AI complex","yf","SOXX","Semis (SOXX)","$",False),
+ ("AI complex","yf","AIQ","AI & big data (AIQ)","$",False),
+ ("AI complex","yf","THNQ","AI pure-play (THNQ)","$",False),
+ ("AI complex","yf","IGV","Software / SaaS (IGV)","$",False),
+ ("AI complex","yf","WCLD","Cloud software (WCLD)","$",False),
+ ("AI complex","yf","SKYY","Cloud computing (SKYY)","$",False),
+ ("AI complex","yf","DTCR","Datacentre & digital infra (DTCR)","$",False),
+ ("AI complex","yf","SRVR","Datacentre REITs (SRVR)","$",False),
+ ("AI complex","yf","GRID","Grid & electrification (GRID)","$",False),
+ ("AI complex","yf","XLU","Utilities (XLU)","$",False),
+ ("AI complex","yf","VPU","Utilities (VPU)","$",False),
+ ("AI complex","yf","NLR","Nuclear & uranium (NLR)","$",False),
+ ("AI complex","yf","URA","Uranium miners (URA)","$",False),
+ ("AI complex","yf","XLE","Energy (XLE)","$",False),
+ ("AI complex","yf","PAVE","US infrastructure (PAVE)","$",False),
+ ("AI complex","yf","QQQ","Nasdaq 100","$",False),
+ ("AI complex","yf","IWM","Russell 2000","$",False),
+ ("AI complex","yf","XLI","Industrials","$",False),
+
+ # ---------- Inflation
+ ("Inflation","fred","CPIAUCSL","US CPI","idx",False),
+ ("Inflation","fred","CPILFESL","US core CPI","idx",False),
+ ("Inflation","fred","PCEPILFE","US core PCE","idx",False),
+
+ # ---------- Credit
+ ("Balance sheet","fred","GDP","Nominal GDP","$bn",False),
+ ("Credit","fred","BAMLH0A0HYM2","US HY OAS","%",False),
+ ("Credit","yf","EMB","EM USD sovereign","$",False),
+ ("Credit","yf","EMLC","EM local-ccy debt","$",False),
+]
+
+# Spreads computed after the pull. None of these is downloadable as one series.
+# (group, key, label, unit, a, b, mode)  mode: "diff" | "bp" | "pct"
+DERIVED = [
+ ("Corridor","SOFR-EFFR","SOFR minus EFFR","bp","SOFR","EFFR","bp"),
+ ("Corridor","SOFR-IORB","SOFR minus IORB","bp","SOFR","IORB","bp"),
+ # 2s30s is the spread the curve commentary leads with; 2s10s alone cannot
+ # separate a front-end move from a long-end one.
+ # Cap-weighted tech against the equal-weighted S&P, rebased. This is the
+ # narrowness of the market in one line — rising means the index is being
+ # carried by its largest names, falling means the average stock is leading.
+ # It has been the dominant equity fact since mid-September and was not
+ # chartable before, because it only exists as a relationship.
+ ("Equity breadth","QQQ-RSP","Nasdaq 100 vs equal-weight S&P (rebased)","idx","QQQ","RSP","ratio"),
+ ("Curve","DGS30-DGS2","2s30s","%","DGS30","DGS2","diff"),
+ ("Curve","DGS30-DGS5","5s30s","%","DGS30","DGS5","diff"),
+ # CPI as a RATE so it can sit beside the policy rate; the panel holds
+ # CPIAUCSL as an index, which is unreadable next to a percentage.
+ ("Inflation","CPI-YOY","US CPI year-on-year","%","CPIAUCSL","CPIAUCSL","yoy"),
+ ("Curve","DGS10-DGS3MO","3m10y","%","DGS10","DGS3MO","diff"),
+ ("Japan curve","JGB10-JGB2","JGB 2s10s","%","JGB10Y","JGB2Y","diff"),
+ ("Crude","BRENT-WTI","Brent minus WTI (front futures)","$/bbl","BZ=F","CL=F","diff"),
+ ("Products","CRACK-GASO","Gasoline crack (RBOB x42 - Brent)","$/bbl","RB=F","BZ=F","crack"),
+ ("Products","CRACK-DIST","Distillate crack (HO x42 - Brent)","$/bbl","HO=F","BZ=F","crack"),
+]
+
+# Fed funds futures strip -> implied policy path. Month codes are CME standard.
+FF_MONTHS = [("U26","Sep 2026"),("V26","Oct 2026"),("X26","Nov 2026"),("Z26","Dec 2026"),
+             ("F27","Jan 2027"),("G27","Feb 2027"),("H27","Mar 2027"),("J27","Apr 2027"),
+             ("K27","May 2027"),("M27","Jun 2027")]
+
+# Brent futures curve: consecutive contract months for term structure and M1-M2.
+BRENT_MONTHS = [("X26","Nov 2026"),("Z26","Dec 2026"),("F27","Jan 2027"),("G27","Feb 2027"),
+                ("H27","Mar 2027"),("J27","Apr 2027"),("K27","May 2027"),("M27","Jun 2027")]
+
+# Economic-calendar events mapped to the FRED series holding their history, so a
+# click on an event can show how that print has actually trended.
+# Economic calendar: TradingView's public endpoint. Forward-looking, carries
+# forecast / previous / actual, and covers Asia — which ForexFactory's free feed
+# does not. Historical actuals come from the SAME endpoint keyed by event title,
+# so an event can never be charted against the wrong series (an earlier version
+# wired "ISM Manufacturing PMI" to manufacturing employment via FRED).
+TV_CAL = "https://economic-calendar.tradingview.com/events"
+TV_COUNTRIES = ["US","EU","GB","JP","CN","KR","SG","IN","ID","TH","MY","PH","AU","NZ"]
+TV_NAMES = {"US":"United States","EU":"Euro area","GB":"United Kingdom","JP":"Japan",
+            "CN":"China","KR":"Korea","SG":"Singapore","IN":"India","ID":"Indonesia",
+            "TH":"Thailand","MY":"Malaysia","PH":"Philippines","AU":"Australia",
+            "NZ":"New Zealand"}
+# How many days of ALREADY-PRINTED releases the calendar carries alongside the
+# forward window. Seven covers the trading week, so on a Friday the page can show
+# Monday's actual against the consensus it beat or missed.
+CAL_BACK = 7
+TV_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+         "(KHTML, like Gecko) Chrome/128.0 Safari/537.36")
+
+# AsianBondsOnline (ADB). Free CSV, Bloomberg-sourced, daily back to 2006.
+# Validated 2026-09-05 against FRED T10Y2Y on the US series: mean difference
+# -0.78bp over 167 days in 2026, max 5bp. Accurate enough to plot.
+ADB_BASE = "https://asianbondsonline.adb.org/downloads/standard_download_csv.php"
+ADB_ECONOMIES = ["US","CN","HK","ID","JP","KR","MY","PH","SG","TH","VN"]
+ADB_NAMES = {"US":"United States","CN":"China","HK":"Hong Kong","ID":"Indonesia","JP":"Japan",
+             "KR":"Korea","MY":"Malaysia","PH":"Philippines","SG":"Singapore","TH":"Thailand",
+             "VN":"Viet Nam"}
+ADB_INDICATORS = [("Int_rate_spread_2yrvs10yr","2s10s","bp"),
+                  ("Yld_volatility","10y yield volatility","")]
+
+# CFTC Commitments of Traders, official Socrata API, free and keyless.
+# Weekly, released Friday for the prior Tuesday.
+CFTC_URL = "https://publicreporting.cftc.gov/resource/gpe5-46if.json"
+CFTC_CONTRACTS = [("USD INDEX","USD index"),("EURO FX","EUR"),("JAPANESE YEN","JPY"),
+                  ("BRITISH POUND","GBP"),("AUSTRALIAN DOLLAR","AUD"),
+                  ("CHINESE RENMINBI-HK (CNH)","CNH")]
