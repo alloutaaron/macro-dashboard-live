@@ -21,6 +21,7 @@ from series import (SERIES, DERIVED, source_of, FF_MONTHS, BRENT_MONTHS,  # noqa
                     ADB_BASE, ADB_ECONOMIES, ADB_NAMES, ADB_INDICATORS,
                     CFTC_URL, CFTC_CONTRACTS,
                     TV_CAL, TV_COUNTRIES, TV_NAMES, TV_UA, CAL_BACK)
+import store  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"; DATA.mkdir(exist_ok=True)
@@ -69,17 +70,40 @@ def main():
     ytk = [s[2] for s in SERIES if s[1] == "yf"]
     ff_tk = [f"ZQ{m}.CBT" for m, _ in FF_MONTHS]
     bz_tk = [f"BZ{m}.NYM" for m, _ in BRENT_MONTHS]
+    # THE MASTER EXCEL FILE (store.py) holds every Yahoo series since 2015, so
+    # a normal run asks Yahoo for the last 10 days only, and once a week for
+    # everything. A ticker the master does not hold yet is always pulled in full.
+    M = store.Master()
+    full = M.full_due()
+    ystart = START if full else store.since()
+    every = ytk + ff_tk + bz_tk
+    fresh = every if full else [t for t in every if not M.has(t)]
+    known = [t for t in every if t not in fresh]
+    print(f"Master: {'none yet' if not M.exists else f'{len(M.data)} dates x {len(M.data.columns)} series'}; "
+          f"{'full re-download' if full else f'update since {ystart}'}")
     print(f"Yahoo: {len(ytk)} series + {len(ff_tk)} FF + {len(bz_tk)} Brent …")
-    try:
-        yc = yahoo(ytk + ff_tk + bz_tk)
-    except Exception as e:
-        print("  yahoo batch failed:", e); yc = pd.DataFrame()
+    frames = []
+    for tks, st in ((known, ystart), (fresh, START)):
+        if not tks:
+            continue
+        try:
+            frames.append(yahoo(tks, start=st))
+        except Exception as e:
+            print("  yahoo batch failed:", e)
+    yc = pd.concat([f if isinstance(f, pd.DataFrame) else f.to_frame() for f in frames],
+                   axis=1) if frames else pd.DataFrame()
+    if len(yc.columns) == 1 and len(every) == 1:
+        yc.columns = every
 
     for group, src, sid, label, unit, inv in SERIES:
         if src == "mof":
             continue          # filled in below, straight from the issuer
         try:
             s = fred(sid) if src == "fred" else yc[sid].dropna()
+            if src == "yf" and sid in known:
+                if not len(s):
+                    raise ValueError("no new points")   # dropped from the batch: retry alone
+                s = store.prefer_new(M.col(sid), s)
             if len(s) < 50:
                 raise ValueError(f"{len(s)} pts")
             s.to_csv(DATA / f"{sid.replace('/','-').replace('^','_')}.csv", header=["value"])
@@ -95,9 +119,12 @@ def main():
             if src == "yf":
                 try:
                     import yfinance as yf
-                    h = yf.Ticker(sid).history(start=START, auto_adjust=True)
+                    h = yf.Ticker(sid).history(start=ystart if sid in known else START,
+                                               auto_adjust=True)
                     s2 = h["Close"].dropna()
                     s2.index = s2.index.tz_localize(None)
+                    if sid in known:
+                        s2 = store.prefer_new(M.col(sid), s2)
                     if len(s2) >= 50:
                         ok[sid] = s2
                         recovered = True
@@ -156,6 +183,31 @@ def main():
         print(f"  Japan MOF failed: {type(e).__name__}")
 
     print(f"  pulled {len(ok)}/{len(SERIES)}")
+
+    # ---- lock this run into the master, check it, save it. A blocked check
+    # stops the run: the master and the live dashboard keep their last good copy.
+    labels = dict(M.labels)
+    labels.update({s[2]: s[3] for s in SERIES})
+    labels.update({f"ZQ{m}.CBT": f"Fed funds futures, {n}" for m, n in FF_MONTHS})
+    labels.update({f"BZ{m}.NYM": f"Brent futures, {n}" for m, n in BRENT_MONTHS})
+    units = {s[2]: s[4] for s in SERIES}
+    srcs = {s[2]: source_of(s[2], s[1])[1] for s in SERIES}
+    srcs.update({t: "Yahoo Finance" for t in ff_tk + bz_tk})
+    contracts = {t: yc[t].dropna() for t in ff_tk + bz_tk if t in yc.columns}
+    # Everything the master holds goes back into the panel, so a series whose
+    # source failed this run still draws from its locked-in history.
+    ok, contracts, frame, revs = store.lock_in(M, ok, contracts, labels)
+    block, warn = store.validate(M, frame, ytk)
+    check = store.save(M, frame, labels, units, srcs, full, block, warn, revs,
+                       notes=f"{len(failed)} series failed at source" if failed else "")
+    print(f"  master: {check['Result']}; {check['Dates']} dates, +{check['New dates']} new, "
+          f"+{check['New values']} values, {check['Series revised']} series revised, "
+          f"{check['Warnings']} warnings")
+    for w in warn[:15]:
+        print(f"    warn: {w}")
+    if block:
+        sys.exit("MASTER NOT SAVED — " + "; ".join(block))
+    yc = pd.DataFrame(contracts)
 
     # The TRUE last published observation per series, captured BEFORE the panel
     # is resampled and forward-filled. Without this the panel cannot tell you
@@ -224,7 +276,7 @@ def main():
     panel = panel.resample("B").last()
     # FRED reports most balance-sheet lines in $mn but ON RRP in $bn. Mixed on one
     # chart the RRP line read as a flat zero. Everything here becomes $bn.
-    for c in ("WSHOTSL", "WSHOMCB", "WALCL", "WCICL", "WTREGEN", "WRBWFRBL"):
+    for c in store.MN_SERIES:
         if c in panel.columns:
             panel[c] = panel[c] / 1000.0
 

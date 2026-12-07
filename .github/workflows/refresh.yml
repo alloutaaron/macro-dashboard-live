@@ -13,9 +13,14 @@ on:
   schedule:
     - cron: "17 */3 * * *"
   workflow_dispatch:
+    inputs:
+      full:
+        description: "Re-download all Yahoo history now (normally once a week)"
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write     # to replace the master Excel file in the "data" Release
   pages: write
   id-token: write
 
@@ -29,6 +34,7 @@ jobs:
     timeout-minutes: 40
     env:
       TZ: Asia/Singapore   # the page's "pulled" stamp is local wall-clock
+      GH_TOKEN: ${{ github.token }}
     environment:
       name: github-pages
       url: ${{ steps.deploy_first.outputs.page_url || steps.deploy_retry.outputs.page_url }}
@@ -51,11 +57,34 @@ jobs:
           key: data-${{ github.run_id }}
           restore-keys: data-
 
+      # The master Excel file (store.py) lives in the "data" Release, outside
+      # the code history. If it exists it MUST download: a run must never
+      # start from an older cached copy.
+      - name: Get the master Excel file
+        run: |
+          mkdir -p data
+          if gh release view data --json assets -q '.assets[].name' | grep -qx macro-data.xlsx; then
+            gh release download data -p macro-data.xlsx -D data --clobber
+          else
+            echo "No master yet: this run builds it."
+            rm -f data/macro-data.xlsx
+          fi
+
+      # Adds the last 10 days and checks them; exits non-zero (nothing saved,
+      # nothing deployed) if a check blocks.
       - name: Pull market data
+        env:
+          FULL: ${{ inputs.full && '1' || '' }}
         run: |
           export SSL_CERT_FILE="$(python -c 'import certifi;print(certifi.where())')"
           export REQUESTS_CA_BUNDLE="$SSL_CERT_FILE"
           python fetch.py
+
+      - name: Save the master Excel file
+        run: |
+          files="data/macro-data.xlsx"
+          [ -f data/macro-data-previous.xlsx ] && files="$files data/macro-data-previous.xlsx"
+          gh release upload data $files --clobber
 
       - name: Build the page
         run: python build_dashboard.py
