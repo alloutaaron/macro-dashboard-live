@@ -364,7 +364,10 @@ JS2 += r"""
 const FOMC_ALL=[{d:'2026-09-16',m:'U26'},{d:'2026-10-28',m:'V26'},{d:'2026-12-09',m:'Z26'},
   {d:'2027-01-27',m:'F27'},{d:'2027-03-17',m:'H27'},{d:'2027-04-28',m:'J27'},
   {d:'2027-06-09',m:'M27'},{d:'2027-07-28',m:'N27'},{d:'2027-09-15',m:'U27'},
-  {d:'2027-10-27',m:'V27'},{d:'2027-11-17',m:'X27'}];
+  {d:'2027-11-17',m:'X27'}];
+// Oct 26-27 2027 is a "Monetary Policy Strategy Meeting" on the Fed's calendar,
+// not a rate decision: CME FedWatch omits it, so October is a no-meeting month.
+// Listing it (until 2026-12-08) also stopped October anchoring Sep and Nov.
 const FOMC=FOMC_ALL.filter(mt=>mt.d>=DATES[N-1]).map(mt=>{
   const t=new Date(mt.d+'T00:00:00Z');
   return Object.assign({n:MON[t.getUTCMonth()]+' '+t.getUTCDate()+', '+t.getUTCFullYear()},mt);});
@@ -380,26 +383,31 @@ function fedwatch(){
   const strip={}; (P.ffstrip||[]).forEach(x=>strip[x.code]=x);
   const up=lastVal('DFEDTARU'), dn=lastVal('DFEDTARL'), effr=lastVal('EFFR');
   if(up==null||dn==null){host.innerHTML='<p class="empty">Target range unavailable.</p>';return;}
-  const r0=(effr!=null?effr:(up+dn)/2);
-  // CME's method, with anchors. A month with no meeting has one rate all month,
-  // so its contract IS that rate: it pins the rate after a meeting in the month
-  // before it, and the rate before a meeting in the month after it. Only where
-  // two meeting months are adjacent is the start rate chained from the previous
-  // meeting's result. The first meeting starts from today's EFFR.
-  const mtg=new Set(FOMC.map(mt=>mt.m));
-  let prev=r0, cond=[];
-  FOMC.forEach((mt,k)=>{
-    const c=strip[mt.m]; if(!c){cond.push(null);return;}
-    const t=new Date(mt.d+'T00:00:00Z');
-    const days=new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate();
-    const dom=t.getUTCDate(), post=days-dom;      // new rate takes effect the day after
-    const before=strip[shiftM(mt.m,-1)], after=strip[shiftM(mt.m,1)];
-    const start=(k>0&&!mtg.has(shiftM(mt.m,-1))&&before)?before.implied:prev;
-    const end=(!mtg.has(shiftM(mt.m,1))&&after)?after.implied
-             :(post>0?(c.implied*days-dom*start)/post:start);
-    cond.push({mt,c,exp:end,p:(end-start)/0.25});
-    prev=end;
+  // CME's published method ("Understanding the CME Group FedWatch Tool
+  // Methodology", read 2026-12-08). A month with no meeting (an ANCHOR) has one
+  // rate all month, so its contract is that rate. An anchor's rate is the END
+  // of the month before it and the START of the month after it (forward one
+  // month only). Every other meeting month is filled BACKWARDS from the next
+  // anchor: its end is the start of the month after, and its start is solved
+  // from its own average. Today's published EFFR is not used: CME does not use
+  // it, and starting from it put December 2026 four points off CME.
+  const codes=(P.ffstrip||[]).map(x=>x.code);
+  const avg=c=>strip[c]?strip[c].implied:null;
+  const dim=c=>new Date(Date.UTC(2000+(+c.slice(1)),MC.indexOf(c[0])+1,0)).getUTCDate();
+  const day={}; FOMC.forEach(mt=>day[mt.m]=+mt.d.slice(8,10));   // decision day
+  const st={}, en={};
+  codes.forEach((c,i)=>{
+    if(day[c]!=null||avg(c)==null)return;
+    const nx=codes[i+1]; if(nx&&day[nx]!=null&&st[nx]==null)st[nx]=avg(c);
+    let end=avg(c);
+    for(let j=i-1;j>=0&&day[codes[j]]!=null;j--){
+      const m=codes[j], D=dim(m), Nb=day[m], Ma=D-Nb;   // days at the old / new rate
+      en[m]=end; if(st[m]==null)st[m]=(avg(m)-Ma/D*end)/(Nb/D); end=st[m];
+    }
   });
+  const cond=FOMC.map(mt=>{const c=strip[mt.m];
+    return (c&&st[mt.m]!=null&&en[mt.m]!=null)
+      ?{mt,c,exp:en[mt.m],p:(en[mt.m]-st[mt.m])/0.25}:null;});
   // convolve the conditionals into a distribution over cumulative 25bp steps;
   // a move priced above 25bp splits between the two nearest whole steps
   let dist=new Map([[0,1]]);
@@ -435,10 +443,12 @@ function fedwatch(){
     '<table class="cme"><thead><tr><th style="text-align:left">Meeting</th>'+head+
     '</tr></thead><tbody>'+html+'</tbody></table></div>'+
     '<div class="hint">Current target '+(dn*100).toFixed(0)+'–'+(up*100).toFixed(0)+
-    'bp, EFFR '+(effr!=null?effr.toFixed(2):'–')+'%. Derived here from the contract price, not taken '+
-    'from CME: expect agreement within a point or two, since CME does not publish the EFFR path it '+
-    'assumes for the elapsed part of each month. The contract price is the number to cross-check — '+
-    'it should match CME exactly.</div>';
+    'bp, EFFR '+(effr!=null?effr.toFixed(2):'–')+'%. Calculated here with CME FedWatch\'s published '+
+    'method, from the last ZQ prices on Yahoo Finance, not taken from CME. CME uses live mid-prices to '+
+    'the quarter basis point; these are last trades to the half point, and the first meeting is the most '+
+    'sensitive (half a basis point moves it about three points), so expect gaps of a few points. '+
+    'Checked against CME on 2026-12-08: prices within 0.25bp on 11 of 13 contracts, probabilities within '+
+    '4 points.</div>';
 
   renderPath(5);
 }
