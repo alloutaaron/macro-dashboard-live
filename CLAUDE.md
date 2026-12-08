@@ -41,7 +41,8 @@ Run it now: Actions tab -> refresh -> Run workflow, or
   federalreserve.gov; extend it when the Fed publishes the next year (through
   Nov 2027 as of 2026-12-08). Rate decisions only: a "Monetary Policy Strategy
   Meeting" (Oct 2027) is not one, and CME omits it. The table uses CME's
-  published method; check it against CME's FedWatch "Probabilities" view.
+  published method plus two rules inferred from CME's own table (comment in
+  `dash_js2.py`); check it against CME's FedWatch "Probabilities" view.
   Futures contract months roll on their own (`_months` in `series.py`).
 - **ADB** stopped serving the US series and the yield-volatility download
   (found 2026-12-07); one rejected country fails the whole request.
