@@ -77,7 +77,7 @@ put('sec-fed',{title:'What drains reserves',
   const older=years.filter(y=>y!==cur);
   const mix=(a,b,t)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.substr(i,2),16)*(1-t)+
     parseInt(b.substr(i,2),16)*t).toString(16).padStart(2,'0')).join('');
-  const col=y=>y===cur?'#C2410C':mix('#A9C1DD','#1F4E79',older.length>1?older.indexOf(y)/(older.length-1):1);
+  const col=y=>y===cur?'#B64E10':mix('#A9C1DD','#1F4E79',older.length>1?older.indexOf(y)/(older.length-1):1);
   const c=document.createElement('div'); c.className='card';
   c.innerHTML='<div class="chead"><h3>SOFR minus IORB: seasonal chart</h3><p>Weekly average, one line per '+
     'year, each year measured against its own median (in the legend), so years with different levels line '+
@@ -188,7 +188,7 @@ put('sec-bs',{title:'Fed balance sheet — liabilities',
 
 // ---------------------------------------------------------------- curve
 put('sec-rates',{title:'Treasury curve levels',
- keys:['DGS3MO','DGS2','DGS5','DGS10','DGS30'],unit:'%',h:240,
+ keys:['DGS3MO','DGS2','DGS5','DGS10','DGS30'],lead:'DGS10',unit:'%',h:240,
  note:'2y carries the market’s read on policy; 30y carries the term structure.'});
 put('sec-rates',{title:'Curve spreads',
  keys:['T10Y2Y','DGS30-DGS5','FWD10Y10Y'],axis2:['FWD10Y10Y'],unit:'%',h:240,
@@ -197,10 +197,10 @@ put('sec-rates',{title:'Curve butterflies',
  keys:['FLY-2-5-10','FLY-2-10-30','FLY-5-10-30'],unit:'bp',h:240,
  note:'2 × belly minus both wings, in bp. Above zero the belly yields more than the wings (belly cheap); a rising fly is the belly cheapening. A fly isolates curvature: it moves when the middle of the curve does something the ends do not.'});
 put('sec-rates',{title:'What the 10y is made of',
- keys:['DFII10','T10YIE','DGS10'],stack:['DFII10','T10YIE'],unit:'%',h:240,
+ keys:['DFII10','T10YIE','DGS10'],stack:['DFII10','T10YIE'],lead:'DGS10',unit:'%',h:240,
  note:'Stacked: real 10y (blue) plus breakeven inflation (orange) sum to the nominal, drawn over the top. A move splits into real rates and inflation expectations. The ACM term premium used to sit here and was removed — it publishes about ten days in arrears, so it drew a flat line beside two live ones.'});
 put('sec-rates',{title:'Real yields across the curve',
- keys:['DFII5','DFII10','DFII30'],unit:'%',h:240});
+ keys:['DFII5','DFII10','DFII30'],lead:'DFII10',unit:'%',h:240});
 
 // ---- The Treasury curve as a shape: yield against maturity, today against a
 // week, a month and a year ago. Its own small renderer, because the x axis is
@@ -220,7 +220,7 @@ put('sec-rates',{title:'Real yields across the curve',
   let i0=N-1; while(i0>0&&DATES[i0]>lastPub)i0--;
   const back=days=>{const t=new Date(DATES[i0]+'T00:00:00Z');t.setUTCDate(t.getUTCDate()-days);
     const iso=t.toISOString().slice(0,10);let i=i0;while(i>0&&DATES[i]>iso)i--;return i;};
-  const snaps=[['latest',i0,'#B3261E',2.2],['1 week ago',back(7),'#0B5FA5',1.4],
+  const snaps=[['latest',i0,'#B3261E',2.2],['1 week ago',back(7),'#1E5BA1',1.4],
                ['1 month ago',back(30),'#047857',1.4],['1 year ago',back(365),'#8B95A3',1.4]];
   const off={};
   const c=document.createElement('div'); c.className='card';
@@ -244,9 +244,9 @@ put('sec-rates',{title:'Real yields across the curve',
     let lo=Math.min(...all), hi=Math.max(...all); if(!isFinite(lo)){lo=0;hi=1;}
     const pad=(hi-lo)*.09||.1; lo-=pad; hi+=pad;
     const Y=v=>T+(hi-v)/(hi-lo)*(H-T-B), d1=decs(hi-lo);
-    for(let g=0;g<=4;g++){const val=lo+(hi-lo)*g/4,y=Y(val);
+    const nt=niceTicks(lo,hi); for(const val of nt.ticks){const y=Y(val);
       svg.appendChild(el('line',{x1:L,y1:y,x2:W-R,y2:y,class:'gl'}));
-      const t=el('text',{x:L-6,y:y+3,'text-anchor':'end',class:'ax'}); t.textContent=val.toFixed(d1);
+      const t=el('text',{x:L-6,y:y+3,'text-anchor':'end',class:'ax'}); t.textContent=val.toFixed(nt.dec);
       svg.appendChild(t);}
     TEN.forEach(t=>{const x=X(t[2]);
       svg.appendChild(el('line',{x1:x,y1:T,x2:x,y2:H-B,class:'glm'}));
@@ -443,9 +443,10 @@ function fedwatch(){
     const top=Math.max(...dist.values());
     const cells=steps.map(s=>{const p=dist.get(s)||0;
       return p<0.001?'<td style="color:var(--faint)">–</td>'
-        :'<td'+(p===top?' class="hi"':'')+'>'+(p*100).toFixed(1)+'%</td>';}).join('');
+        :'<td'+(p===top?' class="hi"':'')+' style="background:rgba(30,91,161,'+(0.05+0.4*p).toFixed(3)+')">'+
+          (p*100).toFixed(1)+'%</td>';}).join('');
     html+='<tr><td class="lft"><b>'+cd.mt.n+'</b><br><span style="color:var(--faint);'+
-      'font-family:IBM Plex Mono,monospace;font-size:10px">ZQ'+cd.mt.m+' @ '+cd.c.price.toFixed(4)+
+      'font-family:IBM Plex Sans,sans-serif;font-size:10px">ZQ'+cd.mt.m+' @ '+cd.c.price.toFixed(4)+
       ' · rate after '+cd.exp.toFixed(3)+'%</span></td>'+cells+'</tr>';
   });
   host.innerHTML='<div style="padding:0 0 10px;overflow-x:auto">'+
@@ -554,10 +555,10 @@ fedwatch();
       const X=d=>L+pos[d]*(W-L-R)/Math.max(1,dts.length-1);
       const Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
       const dd=decs(hi-lo);
-      for(let g=0;g<=4;g++){const val=lo+(hi-lo)*g/4,y=Y(val);
+      const nt=niceTicks(lo,hi); for(const val of nt.ticks){const y=Y(val);
         svg.appendChild(el('line',{x1:L,y1:y,x2:W-R,y2:y,class:'gl'}));
         const t=el('text',{x:L-6,y:y+3,'text-anchor':'end',class:'ax'});
-        t.textContent=val.toFixed(dd); svg.appendChild(t);}
+        t.textContent=val.toFixed(nt.dec); svg.appendChild(t);}
       if(lo<0&&hi>0)svg.appendChild(el('line',{x1:L,y1:Y(0),x2:W-R,y2:Y(0),class:'zero'}));
       const step=Math.max(1,Math.ceil(dts.length/6));
       for(let i=0;i<dts.length;i+=step){
@@ -794,26 +795,26 @@ function evchart(cty,title,unit){
   const pad=(hi-lo)*.18; lo-=pad; hi+=pad;
   const X=i=>L+i*(W-L-R)/Math.max(1,pts.length-1), Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
   const dd=decs(hi-lo);
-  for(let g=0;g<=4;g++){const val=lo+(hi-lo)*g/4,y=Y(val);
+  const nt=niceTicks(lo,hi); for(const val of nt.ticks){const y=Y(val);
     svg.appendChild(el('line',{x1:L,y1:y,x2:W-R,y2:y,class:'gl'}));
     const t=el('text',{x:L-6,y:y+3,'text-anchor':'end',class:'ax'});
-    t.textContent=Math.abs(val)>=10000?(val/1000).toFixed(0)+'k':val.toFixed(dd);
+    t.textContent=Math.abs(val)>=10000?(val/1000).toFixed(0)+'k':val.toFixed(nt.dec);
     svg.appendChild(t);}
   if(lo<0&&hi>0)svg.appendChild(el('line',{x1:L,y1:Y(0),x2:W-R,y2:Y(0),class:'zero'}));
   // actual as a line with markers; consensus as hollow dots, so surprises are visible
   let d='';
   pts.forEach((p,i)=>{d+=(i?'L':'M')+X(i).toFixed(1)+' '+Y(p[1]).toFixed(1)+' ';});
-  svg.appendChild(el('path',{d:d,class:'ln',stroke:'#0B5FA5'}));
+  svg.appendChild(el('path',{d:d,class:'ln',stroke:'#1E5BA1'}));
   pts.forEach((p,i)=>{
     if(p[2]!=null){
       svg.appendChild(el('circle',{cx:X(i),cy:Y(p[2]),r:3,fill:'#fff',
-        stroke:'#C2410C','stroke-width':1.3}));
+        stroke:'#B64E10','stroke-width':1.3}));
       svg.appendChild(el('line',{x1:X(i),y1:Y(p[2]),x2:X(i),y2:Y(p[1]),
         stroke:p[1]>=p[2]?'#137A46':'#B3261E','stroke-width':1,opacity:.55}));
     }
-    svg.appendChild(el('circle',{cx:X(i),cy:Y(p[1]),r:2.6,fill:'#0B5FA5'}));});
+    svg.appendChild(el('circle',{cx:X(i),cy:Y(p[1]),r:2.6,fill:'#1E5BA1'}));});
   const last=pts[pts.length-1];
-  svg.appendChild(el('circle',{cx:X(pts.length-1),cy:Y(last[1]),r:4.5,fill:'#0B5FA5'}));
+  svg.appendChild(el('circle',{cx:X(pts.length-1),cy:Y(last[1]),r:4.5,fill:'#1E5BA1'}));
   const st=Math.max(1,Math.ceil(pts.length/6));
   for(let i=0;i<pts.length;i+=st){
     const t=el('text',{x:X(i),y:H-9,'text-anchor':'middle',class:'ax'});
@@ -836,11 +837,11 @@ calendar();
   const X=i=>L+i*(W-L-R)/Math.max(1,cv.length-1);
   const lo=min-(max-min)*.22, hi=max+(max-min)*.22, Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
   let grid='',d='',dots='',labs='';
-  for(let g=0;g<=4;g++){const val=lo+(hi-lo)*g/4,y=Y(val);
+  const nt=niceTicks(lo,hi); for(const val of nt.ticks){const y=Y(val);
     grid+='<line x1="'+L+'" y1="'+y+'" x2="'+(W-R)+'" y2="'+y+'" class="gl"/>'+
-      '<text x="'+(L-6)+'" y="'+(y+3)+'" text-anchor="end" class="ax">'+val.toFixed(1)+'</text>';}
+      '<text x="'+(L-6)+'" y="'+(y+3)+'" text-anchor="end" class="ax">'+val.toFixed(nt.dec)+'</text>';}
   cv.forEach((x,i)=>{d+=(i?'L':'M')+X(i)+' '+Y(x.price)+' ';
-    dots+='<circle cx="'+X(i)+'" cy="'+Y(x.price)+'" r="3.4" fill="#C2410C"/>';
+    dots+='<circle cx="'+X(i)+'" cy="'+Y(x.price)+'" r="3.4" fill="#B64E10"/>';
     labs+='<text x="'+X(i)+'" y="'+(H-9)+'" text-anchor="middle" class="ax">'+
         x.month.replace(' 20',"'")+'</text>'+
       '<text x="'+X(i)+'" y="'+(Y(x.price)-9)+'" text-anchor="middle" class="ax">'+
@@ -848,7 +849,7 @@ calendar();
   c.innerHTML='<div class="chead"><h3>Brent futures curve</h3><p>Settlement by contract month, today. '+
     'Downward sloping is backwardation — the shape the roll turns into carry.</p></div>'+
     '<div class="cbody"><svg viewBox="0 0 '+W+' '+H+'">'+grid+
-    '<path d="'+d+'" class="ln" stroke="#C2410C"/>'+dots+labs+'</svg></div>'+
+    '<path d="'+d+'" class="ln" stroke="#B64E10"/>'+dots+labs+'</svg></div>'+
     '<div class="srcline">Source: <a href="https://finance.yahoo.com/quote/BZ%3DF" target="_blank" '+
     'rel="noopener">Yahoo Finance</a> — ICE Brent contract months (BZ)</div>';
   host.appendChild(c);
@@ -906,6 +907,38 @@ rb.addEventListener('click',async()=>{
     }
   }
 });
+
+// ---------------------------------------------- explanations one click away
+// Each chart's explanation sits behind an "i" beside its title, so the page
+// reads as charts first; the text itself is unchanged (2026-12-09).
+(function(){try{
+  document.querySelectorAll('.chead').forEach(h=>{
+    const kids=Array.prototype.slice.call(h.children||[]);
+    const t=kids.find(c=>(c.tagName||'').toUpperCase()==='H3'),
+          p=kids.find(c=>(c.tagName||'').toUpperCase()==='P');
+    if(!t||!p)return;
+    h.classList.add('fold');
+    const b=document.createElement('button'); b.type='button'; b.className='info';
+    b.textContent='i'; b.title='What this chart shows'; b.setAttribute('aria-expanded','false');
+    b.addEventListener('click',()=>{const o=h.classList.toggle('open');
+      b.setAttribute('aria-expanded',o?'true':'false');});
+    t.appendChild(b);});
+  const hb=document.getElementById('helpbtn'), hx=document.getElementById('helpbox');
+  if(hb&&hx)hb.addEventListener('click',()=>{hx.hidden=!hx.hidden;
+    hb.setAttribute('aria-expanded',hx.hidden?'false':'true');});
+  // The hand-built charts (seasonal, curve, Asia 2s10s, Brent curve, event
+  // history) keep their own layout: their text shrinks on wide cards and grows
+  // only a little on a phone, where their fixed gutters would not fit more.
+  const own=new Set(charts.map(c=>c.svg));
+  const fit=()=>document.querySelectorAll('svg').forEach(sv=>{
+    if(own.has(sv)||!sv.viewBox||!sv.viewBox.baseVal)return;
+    const w=sv.getBoundingClientRect().width; if(!w)return;
+    sv.style.fontSize=Math.min(13,11.5*sv.viewBox.baseVal.width/w).toFixed(1)+'px';});
+  fit();
+  // chart text is sized to the card, so a window resize redraws
+  let rz; window.addEventListener('resize',()=>{clearTimeout(rz);
+    rz=setTimeout(()=>{charts.forEach(draw);fit();},200);});
+}catch(e){}})();
 })();
 </script>
 """

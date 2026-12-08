@@ -67,5 +67,10 @@ pane to open directly): the `dashboard-site-preview` entry in
   project.
 - Every chart must be readable, and states its source from metadata
   (`series.py` -> `fetch.py` -> `dash_js.py`), never hand-written.
+- Chart look: gridlines come from `niceTicks` (round steps, 3-6 lines), never
+  even fractions of the range; each line's latest value is a tag at the right
+  edge; colours come from `CC` in `dash_js.py`, checked with the dataviz palette
+  validator (re-run it before changing a colour); a chart's explanation sits
+  behind its "i". Chart text is sized to the card, so check a phone width too.
 - Removing a series means updating the charts that draw it.
 - This repo is public: no credentials, personal data or cookies, ever.

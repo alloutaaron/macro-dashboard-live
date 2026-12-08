@@ -7,7 +7,7 @@ BODY = r"""
  </header>
 
  <div class="topbar">
-  <span class="stamp" style="margin-right:2px">RANGE</span>
+  <span class="stamp" style="margin-right:2px">Range</span>
   <button class="t" data-r="7">1W</button>
   <button class="t" data-r="30">1M</button>
   <button class="t" data-r="90">3M</button>
@@ -18,10 +18,12 @@ BODY = r"""
   <span class="spacer"></span>
   <button class="t go" id="refresh">Refresh data</button><span id="snapmsg"></span>
   <span class="stamp" id="stamp"></span>
+  <button class="t" id="helpbtn" type="button" aria-expanded="false" title="How to move and zoom the charts">?</button>
  </div>
- <div class="stamp" style="margin-top:-8px">Drag inside a chart to pan · <b>shift + scroll</b> to zoom
+ <div class="helpbox" id="helpbox" hidden>Drag inside a chart to pan · <b>shift + scroll</b> to zoom
  (plain scroll moves the page) · drag the left axis to stretch values · drag the date axis to stretch time
- · double-click resets</div>
+ · double-click resets · click a name above a chart to hide or show its line · click <b>i</b> beside a
+ title for what the chart shows. Each name shows its latest value and its change over the range selected.</div>
 
  <h2 class="sec">Fed policy and money-market plumbing</h2>
  <div class="card" id="fedwatch">
