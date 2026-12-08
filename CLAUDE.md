@@ -38,13 +38,17 @@ Run it now: Actions tab -> refresh -> Run workflow, or
 ## Things that need a yearly or occasional hand
 
 - **FOMC dates** are typed into `FOMC_ALL` in `dash_js2.py` from
-  federalreserve.gov; extend it when the Fed publishes the next year (it held
-  meetings through Nov 2027 as of 2026-12-07). Futures contract months roll on
-  their own (`_months` in `series.py`).
+  federalreserve.gov; extend it when the Fed publishes the next year (through
+  Nov 2027 as of 2026-12-08). Rate decisions only: a "Monetary Policy Strategy
+  Meeting" (Oct 2027) is not one, and CME omits it. The table uses CME's
+  published method; check it against CME's FedWatch "Probabilities" view.
+  Futures contract months roll on their own (`_months` in `series.py`).
 - **ADB** stopped serving the US series and the yield-volatility download
   (found 2026-12-07); one rejected country fails the whole request.
-- **IDR** comes from the ECB reference rate, not Yahoo, whose `IDR=X` printed
-  false 3-4% moves in Nov 2026.
+- **Asian FX** all comes from the ECB's euro reference rates (its own
+  history file), one fixing at ~14:10 CET; no TWD. Yahoo FX ids are in
+  `series.RETIRED`, which is how a column is removed from the master on
+  purpose. Yahoo's IDR=X printed false 3-4% moves in Nov 2026.
 
 ## Locally
 
