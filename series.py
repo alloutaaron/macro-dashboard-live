@@ -31,7 +31,7 @@ SOURCES = {
            "Exchange closes and continuous quotes."),
  "ecb":   ("European Central Bank, euro reference rates",
            "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
-           "Fixed ~14:10 CET, published ~16:00 CET each working day; converted to per USD."),
+           "Daily snapshot at ~14:10 Frankfurt (21:10 SGT), published ~16:00 CET; converted to per USD."),
  "adb":   ("AsianBondsOnline (Asian Development Bank)",
            "https://asianbondsonline.adb.org/",
            "Asia local-currency benchmark yield spreads, previous trading day's bid."),

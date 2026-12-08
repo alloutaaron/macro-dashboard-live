@@ -50,130 +50,109 @@ put('sec-fed',{title:'What drains reserves',
 // the September 2019 repo spike (about +300bp) does not flatten every other
 // year into a line at zero; anything off scale is clipped and named.
 (function(){
+  // SEASONAL CHART (Aaron's design A, chosen 2026-12-08): one line per year of
+  // the WEEKLY average of SOFR minus IORB, each year measured against its own
+  // median. The level moved between regimes (about +4bp in 2019, -11bp in
+  // 2022), so raw lines sit at different heights; against each year's own norm
+  // the repeating month-, quarter- and year-end upswings line up.
   const host=document.getElementById('sec-fed'); if(!host)return;
   const so=S['SOFR'], ib=S['IORB'], io=S['IOER']; if(!so||!(ib||io))return;
-  const DIM=[31,28,31,30,31,30,31,31,30,31,30,31];
-  const byYear={};
-  for(let i=0;i<N;i++){
-    const s=so[i], r=(ib&&ib[i]!=null)?ib[i]:(io?io[i]:null);
-    if(s==null||r==null)continue;
-    const [y,m,d]=DATES[i].split('-').map(Number);
-    const f=(m-1+(d-1)/DIM[m-1])/12;                 // position through the year, 0..1
-    (byYear[y]=byYear[y]||[]).push({f,v:Math.round((s-r)*1000)/10,d:DATES[i]});
+  const lastReal=(M['SOFR']&&M['SOFR'].last_real)||DATES[N-1];   // never draw a carried-forward tail
+  const raw={};
+  for(let i=0;i<N&&DATES[i]<=lastReal;i++){
+    const s=so[i], r=(ib&&ib[i]!=null)?ib[i]:(io?io[i]:null); if(s==null||r==null)continue;
+    const y=+DATES[i].slice(0,4);
+    const doy=Math.round((Date.UTC(y,+DATES[i].slice(5,7)-1,+DATES[i].slice(8,10))-Date.UTC(y,0,1))/864e5);
+    (raw[y]=raw[y]||[]).push({doy,v:(s-r)*100});
   }
-  const years=Object.keys(byYear).map(Number).sort((a,b)=>a-b);
-  if(years.length<2)return;
-  const cur=years[years.length-1];
-  const col=y=>y===cur?'#B3261E':y===cur-1?'#0B5FA5':
-    ['#8B95A3','#6D28D9','#047857','#92400E','#0E7490','#BE185D','#4D7C0F','#9D174D'][(cur-2-y)%8];
-  // Older years start hidden: nine daily lines on one chart are unreadable.
-  // They are summarised by the band (10th-90th percentile of past years, week
-  // by week) and the median; any year can be switched back on from the legend.
-  const off={band:false,med:false};
-  years.forEach(y=>{if(y<cur-1)off[y]=true;});
-  const past=years.filter(y=>y<cur), NB=52, bk=[];
-  for(let b=0;b<NB;b++)bk.push([]);
-  past.forEach(y=>byYear[y].forEach(p=>bk[Math.min(NB-1,Math.floor(p.f*NB))].push(p.v)));
-  const pct=(a,q)=>a[Math.min(a.length-1,Math.floor(q*a.length))];
-  const band=bk.map((a,b)=>{if(a.length<3)return null;a.sort((x,y)=>x-y);
-    return {f:(b+.5)/NB,lo:pct(a,.1),md:pct(a,.5),hi:pct(a,.9)};});
+  const years=Object.keys(raw).map(Number).sort((a,b)=>a-b); if(years.length<2)return;
+  const cur=years[years.length-1], med={}, wk={};
+  years.forEach(y=>{
+    const a=raw[y].map(p=>p.v).sort((p,q)=>p-q); med[y]=a[Math.floor(a.length/2)];
+    const b={}; raw[y].forEach(p=>{const w=Math.min(51,Math.floor(p.doy/7));(b[w]=b[w]||[]).push(p.v-med[y]);});
+    wk[y]=Object.keys(b).map(Number).sort((p,q)=>p-q).map(w=>({w,f:(w*7+3.5)/365,
+      v:b[w].reduce((s,x)=>s+x,0)/b[w].length}));
+  });
+  // older years in light-to-dark blue, the current year in orange on top
+  const older=years.filter(y=>y!==cur);
+  const mix=(a,b,t)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.substr(i,2),16)*(1-t)+
+    parseInt(b.substr(i,2),16)*t).toString(16).padStart(2,'0')).join('');
+  const col=y=>y===cur?'#C2410C':mix('#A9C1DD','#1F4E79',older.length>1?older.indexOf(y)/(older.length-1):1);
   const c=document.createElement('div'); c.className='card';
-  c.innerHTML='<div class="chead"><h3>SOFR minus IORB through the year</h3><p>In bp: '+cur+
-    ' in red, '+(cur-1)+' in blue, against the range of '+past[0]+'–'+past[past.length-1]+
-    ' (grey band: 10th–90th percentile week by week; dashed: median). Funding pressure gathers at '+
-    'month-, quarter- and especially year-end, when banks shrink balance sheets for reporting dates '+
-    'and repo rates jump. Before 29 Jul 2021 IORB is IOER, the same rate under its old name; SOFR '+
-    'starts in April 2018. Click a year to show it.</p></div>';
+  c.innerHTML='<div class="chead"><h3>SOFR minus IORB: seasonal chart</h3><p>Weekly average, one line per '+
+    'year, each year measured against its own median (in the legend), so years with different levels line '+
+    'up. Above zero = funding tighter than usual for that year. '+cur+' in orange. Shaded: quarter-end '+
+    'months, when banks shrink balance sheets for reporting dates and repo rates jump. SOFR starts in '+
+    'April 2018; before 29 Jul 2021 IORB is IOER, the same rate under its old name. Click a year to hide it.</p></div>';
   const body=document.createElement('div'); body.className='cbody';
-  const W=560,H=245,L=58,T=12,B=22,R=14;
+  const W=560,H=270,L=40,T=12,B=22,R=12;
   const svg=el('svg',{viewBox:'0 0 '+W+' '+H}); body.appendChild(svg); c.appendChild(body);
   const lg=document.createElement('div'); lg.className='legend'; c.appendChild(lg);
   const sc=document.createElement('div'); sc.className='srcline';
   sc.innerHTML=sourceLine({keys:['SOFR','IORB','IOER']}); c.appendChild(sc);
   host.appendChild(c);
-  const tip=document.getElementById('tip');
+  const tip=document.getElementById('tip'), off={};
+  const MSTART=[0,31,59,90,120,151,181,212,243,273,304,334,365];
   let geom=null;
-
   function draw(){
     while(svg.firstChild)svg.removeChild(svg.firstChild);
     const vis=years.filter(y=>!off[y]);
-    // The axis always fits this year and last in full (their year-end spikes
-    // are the point of the chart) and the band; an older year switched on is
-    // fitted only to its 1st-99th percentile, so 2019's +300bp is clipped
-    // and named rather than flattening everything else.
-    const core=[], extra=[];
-    vis.forEach(y=>byYear[y].forEach(p=>(y>=cur-1?core:extra).push(p.v)));
-    band.forEach(q=>{if(!q)return; if(!off.band)core.push(q.lo,q.hi); if(!off.med)core.push(q.md);});
-    extra.sort((a,b)=>a-b);
-    const q=p=>extra[Math.min(extra.length-1,Math.floor(p*extra.length))];
-    if(extra.length)core.push(q(0.01),q(0.99));
-    let lo=Math.min(...core,-5), hi=Math.max(...core,5);
-    const pad=(hi-lo)*.09; lo-=pad; hi+=pad;
+    // The axis fits this year and last in full; older years only to their
+    // 2nd-98th percentile, so 2019's repo spike is marked, not allowed to
+    // flatten every other line.
+    const core=[], rest=[];
+    vis.forEach(y=>wk[y].forEach(p=>(y>=cur-1?core:rest).push(p.v)));
+    rest.sort((a,b)=>a-b); const q=p=>rest[Math.min(rest.length-1,Math.floor(p*rest.length))];
+    if(rest.length)core.push(q(0.02),q(0.98));
+    let lo=Math.min(...core,-5), hi=Math.max(...core,5); const pad=(hi-lo)*.08; lo-=pad; hi+=pad;
     const X=f=>L+f*(W-L-R), Y=v=>T+(hi-Math.max(lo,Math.min(hi,v)))/(hi-lo)*(H-T-B);
-    const d1=decs(hi-lo);
-    for(let g=0;g<=4;g++){
-      const val=lo+(hi-lo)*g/4,y=Y(val);
+    [2,5,8,11].forEach(m=>svg.appendChild(el('rect',{x:X(MSTART[m]/365),y:T,width:X(MSTART[m+1]/365)-X(MSTART[m]/365),
+      height:H-T-B,fill:'#EEF0F3'})));
+    // gridlines on round numbers (5, 10, 20bp...), not quarters of the span
+    const step=[1,2,5,10,20,25,50,100].find(k=>(hi-lo)/k<=6)||100;
+    for(let val=Math.ceil(lo/step)*step;val<=hi;val+=step){
+      const y=Y(val);
       svg.appendChild(el('line',{x1:L,y1:y,x2:W-R,y2:y,class:'gl'}));
-      const t=el('text',{x:L-6,y:y+3,'text-anchor':'end',class:'ax'});
-      t.textContent=(val>0?'+':'')+val.toFixed(d1); svg.appendChild(t);
+      const t=el('text',{x:L-5,y:y+3,'text-anchor':'end',class:'ax'});
+      t.textContent=(val>0?'+':'')+val; svg.appendChild(t);
     }
     for(let m=0;m<12;m++){
-      const x=X(m/12);
-      svg.appendChild(el('line',{x1:x,y1:T,x2:x,y2:H-B,class:m%3===0?'glm':'gl'}));
-      const t=el('text',{x:X((m+.5)/12),y:H-7,'text-anchor':'middle',class:'ax'});
+      const t=el('text',{x:X((MSTART[m]+MSTART[m+1])/730),y:H-7,'text-anchor':'middle',class:'ax'});
       t.textContent=MON[m]; svg.appendChild(t);
     }
-    if(lo<0&&hi>0){
-      svg.appendChild(el('line',{x1:L,y1:Y(0),x2:W-R,y2:Y(0),stroke:'#8B95A3','stroke-width':1,
-        'stroke-dasharray':'5 3',opacity:.7}));
-      const t=el('text',{x:L+4,y:Y(0)-3,class:'ax'}); t.setAttribute('fill','#8B95A3');
-      t.textContent='IORB — above this, cash is scarce'; svg.appendChild(t);
-    }
-    const bq=band.filter(Boolean);
-    if(!off.band&&bq.length){
-      let d='';
-      bq.forEach((q,i)=>{d+=(i?'L':'M')+X(q.f).toFixed(1)+' '+Y(q.hi).toFixed(1)+' ';});
-      bq.slice().reverse().forEach(q=>{d+='L'+X(q.f).toFixed(1)+' '+Y(q.lo).toFixed(1)+' ';});
-      svg.appendChild(el('path',{d:d+'Z',fill:'#8B95A3','fill-opacity':.22,stroke:'none'}));
-    }
-    if(!off.med&&bq.length){
-      let d=''; bq.forEach((q,i)=>{d+=(i?'L':'M')+X(q.f).toFixed(1)+' '+Y(q.md).toFixed(1)+' ';});
-      svg.appendChild(el('path',{d,class:'ln',stroke:'#5B6472','stroke-width':1.4,'stroke-dasharray':'4 3'}));
-    }
-    // older years first, so the current year is drawn on top
+    svg.appendChild(el('line',{x1:L,y1:Y(0),x2:W-R,y2:Y(0),stroke:'#6B6F76','stroke-width':1}));
+    const zl=el('text',{x:W-R-4,y:Y(0)-4,'text-anchor':'end',class:'ax'}); zl.textContent="that year's median";
+    svg.appendChild(zl);
     const clipped=[];
-    vis.slice().sort((a,b)=>(a===cur)-(b===cur)||(a===cur-1)-(b===cur-1)||a-b).forEach(y=>{
-      let d='',pen=false,prevF=-1,peak=null;
-      byYear[y].forEach(p=>{
-        if(pen&&p.f-prevF>0.03)pen=false;            // a gap of over ~10 days breaks the line
-        d+=(pen?'L':'M')+X(p.f).toFixed(1)+' '+Y(p.v).toFixed(1)+' '; pen=true; prevF=p.f;
-        if(p.v>hi||p.v<lo){if(peak==null||Math.abs(p.v)>Math.abs(peak))peak=p.v;}
+    vis.slice().sort((a,b)=>(a===cur)-(b===cur)||a-b).forEach(y=>{
+      let d='',prev=-9,peak=null;
+      wk[y].forEach(p=>{
+        d+=(p.w-prev>2?'M':'L')+X(p.f).toFixed(1)+' '+Y(p.v).toFixed(1)+' '; prev=p.w;
+        if(p.v>hi||p.v<lo){
+          if(peak==null||Math.abs(p.v)>Math.abs(peak.v))peak=p;
+          const yy=p.v>hi?T+1:H-B-1, s=p.v>hi?1:-1;     // a small caret where a line leaves the chart
+          svg.appendChild(el('path',{d:'M'+(X(p.f)-4)+' '+(yy+6*s)+'L'+X(p.f)+' '+yy+'L'+(X(p.f)+4)+' '+(yy+6*s)+'Z',
+            fill:col(y)}));
+        }
       });
-      if(peak!=null)clipped.push(y+' '+(peak>0?'+':'')+peak.toFixed(0)+'bp');
+      if(peak)clipped.push(y+' '+(peak.v>0?'+':'')+peak.v.toFixed(0)+'bp ('+MON[MSTART.findIndex(s=>s>peak.w*7)-1]+')');
+      // inline style: the page's .ln rule (1.7px) would override an attribute
       svg.appendChild(el('path',{d,class:'ln',stroke:col(y),
-        'stroke-width':y===cur?2.2:y===cur-1?1.6:1.0,opacity:y>=cur-1?1:.7}));
+        style:'stroke-width:'+(y===cur?2.8:y===cur-1?1.6:1.1)+'px;opacity:'+(y>=cur-1?1:.8)}));
     });
     const cross=el('line',{x1:0,y1:T,x2:0,y2:H-B,class:'cross',opacity:0}); svg.appendChild(cross);
     geom={X,cross,vis};
     lg.innerHTML='';
-    [['band','<i style="background:#8B95A3;height:8px;opacity:.5"></i>'+past[0]+'–'+past[past.length-1]+' range'],
-     ['med','<i style="background:#5B6472"></i>median']].forEach(([k,h])=>{
-      const b=document.createElement('button'); b.className='lg'; b.type='button';
-      b.setAttribute('aria-pressed',off[k]?'false':'true'); b.innerHTML=h;
-      b.addEventListener('click',()=>{off[k]=!off[k];draw();}); lg.appendChild(b);});
     years.forEach(y=>{
-      const pts=byYear[y], last=pts[pts.length-1].v;
-      const pk=pts.reduce((m,p)=>p.v>m?p.v:m,-Infinity);
       const b=document.createElement('button'); b.className='lg'; b.type='button';
       b.setAttribute('aria-pressed',off[y]?'false':'true');
-      b.title=y===cur?'latest '+(last>0?'+':'')+last.toFixed(1)+'bp':'';
-      b.innerHTML='<i style="background:'+col(y)+'"></i>'+y+' <b>peak '+(pk>0?'+':'')+pk.toFixed(0)+'</b>';
-      b.addEventListener('click',()=>{off[y]=!off[y];draw();});
-      lg.appendChild(b);
+      b.innerHTML='<i style="background:'+col(y)+'"></i>'+(y===cur?'<b>'+y+'</b>':y)+
+        ' <span style="color:var(--faint)">median '+(med[y]>0?'+':'')+med[y].toFixed(0)+'</span>';
+      b.addEventListener('click',()=>{off[y]=!off[y];draw();}); lg.appendChild(b);
     });
-    if(clipped.length){                 // named under the chart, never drawn over the lines
+    if(clipped.length){
       const s=document.createElement('span'); s.className='lg'; s.style.cursor='default';
-      s.style.color='#B3261E'; s.textContent='off scale: '+clipped.join(', ');
+      s.style.color='#B3261E'; s.textContent='off scale (weekly average): '+clipped.join(', ');
       lg.appendChild(s);
     }
   }
@@ -181,14 +160,15 @@ put('sec-fed',{title:'What drains reserves',
     if(!geom)return;
     const bb=svg.getBoundingClientRect();
     const f=Math.max(0,Math.min(1,((ev.clientX-bb.left)/bb.width*W-L)/(W-L-R)));
-    geom.cross.setAttribute('x1',geom.X(f)); geom.cross.setAttribute('x2',geom.X(f));
+    const w=Math.max(0,Math.min(51,Math.floor(f*365/7)));
+    geom.cross.setAttribute('x1',geom.X((w*7+3.5)/365)); geom.cross.setAttribute('x2',geom.X((w*7+3.5)/365));
     geom.cross.setAttribute('opacity',1);
-    const m=Math.min(11,Math.floor(f*12)), day=Math.min(DIM[m],Math.floor((f*12-m)*DIM[m])+1);
-    let html='<div class="d">'+day+' '+MON[m]+' (nearest business day)</div>';
+    const day=w*7, m=MSTART.findIndex(s=>s>day)-1;
+    let html='<div class="d">Week from '+(day-MSTART[m]+1)+' '+MON[m]+', against each year\'s median</div>';
     geom.vis.slice().reverse().forEach(y=>{
-      let best=null; byYear[y].forEach(p=>{if(Math.abs(p.f-f)<0.012&&(!best||Math.abs(p.f-f)<Math.abs(best.f-f)))best=p;});
+      const p=wk[y].find(p=>p.w===w);
       html+='<div class="r"><span><i style="background:'+col(y)+'"></i>'+y+'</span><b>'+
-        (best?(best.v>0?'+':'')+best.v.toFixed(1)+'bp':'–')+'</b></div>';
+        (p?(p.v>0?'+':'')+p.v.toFixed(1)+'bp':'–')+'</b></div>';
     });
     tip.innerHTML=html; tip.style.display='block';
     tip.style.left=Math.min(window.innerWidth-tip.offsetWidth-12,ev.clientX+14)+'px';
@@ -389,15 +369,41 @@ function fedwatch(){
   // of the month before it and the START of the month after it (forward one
   // month only). Every other meeting month is filled BACKWARDS from the next
   // anchor: its end is the start of the month after, and its start is solved
-  // from its own average. Today's published EFFR is not used: CME does not use
-  // it, and starting from it put December 2026 four points off CME.
+  // from its own average. Two rules CME does not spell out, inferred by
+  // reproducing CME's own table from CME's own prices (to within 0.9pt for
+  // every meeting, 2026-12-08):
+  //  - the current month's meeting starts from LAST month's realised average
+  //    EFFR (what its expired contract settled at), when last month had no
+  //    meeting; today's published EFFR is not used;
+  //  - an anchor must lie inside the published FOMC calendar: past the last
+  //    listed meeting, nobody knows which months are meeting-free, so the last
+  //    meeting's end is solved forward from its own month's average.
+  // The current month itself is never an anchor (part of it has happened).
   const codes=(P.ffstrip||[]).map(x=>x.code);
   const avg=c=>strip[c]?strip[c].implied:null;
   const dim=c=>new Date(Date.UTC(2000+(+c.slice(1)),MC.indexOf(c[0])+1,0)).getUTCDate();
+  const ord=c=>(+c.slice(1))*12+MC.indexOf(c[0]);
   const day={}; FOMC.forEach(mt=>day[mt.m]=+mt.d.slice(8,10));   // decision day
+  const curM=MC[+DATES[N-1].slice(5,7)-1]+DATES[N-1].slice(2,4);
+  const lastM=FOMC_ALL[FOMC_ALL.length-1].m;
+  const anchor=c=>day[c]==null&&avg(c)!=null&&c!==curM&&ord(c)<=ord(lastM);
+  // calendar-day average of the published EFFR over a past month (weekends and
+  // holidays at the previous business day's rate, as the contract settles)
+  function monthEFFR(c){
+    const e=S['EFFR']; if(!e)return null;
+    const y=2000+(+c.slice(1)), m=MC.indexOf(c[0]); let i=0,v=null,sum=0;
+    for(let d=1;d<=dim(c);d++){
+      const iso=y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+      while(i<N&&DATES[i]<=iso){if(e[i]!=null)v=e[i];i++;}
+      if(v==null)return null; sum+=v;
+    }
+    return sum/dim(c);
+  }
   const st={}, en={};
+  const prevM=shiftM(curM,-1);
+  if(day[curM]!=null&&!FOMC_ALL.some(mt=>mt.m===prevM)){const a=monthEFFR(prevM); if(a!=null)st[curM]=a;}
   codes.forEach((c,i)=>{
-    if(day[c]!=null||avg(c)==null)return;
+    if(!anchor(c))return;
     const nx=codes[i+1]; if(nx&&day[nx]!=null&&st[nx]==null)st[nx]=avg(c);
     let end=avg(c);
     for(let j=i-1;j>=0&&day[codes[j]]!=null;j--){
@@ -405,6 +411,9 @@ function fedwatch(){
       en[m]=end; if(st[m]==null)st[m]=(avg(m)-Ma/D*end)/(Nb/D); end=st[m];
     }
   });
+  codes.forEach(c=>{                          // meetings with no anchor after them
+    if(day[c]!=null&&en[c]==null&&st[c]!=null&&avg(c)!=null){
+      const D=dim(c), Nb=day[c], Ma=D-Nb; if(Ma>0)en[c]=(avg(c)*D-Nb*st[c])/Ma;}});
   const cond=FOMC.map(mt=>{const c=strip[mt.m];
     return (c&&st[mt.m]!=null&&en[mt.m]!=null)
       ?{mt,c,exp:en[mt.m],p:(en[mt.m]-st[mt.m])/0.25}:null;});
@@ -447,8 +456,8 @@ function fedwatch(){
     'method, from the last ZQ prices on Yahoo Finance, not taken from CME. CME uses live mid-prices to '+
     'the quarter basis point; these are last trades to the half point, and the first meeting is the most '+
     'sensitive (half a basis point moves it about three points), so expect gaps of a few points. '+
-    'Checked against CME on 2026-12-08: prices within 0.25bp on 11 of 13 contracts, probabilities within '+
-    '4 points.</div>';
+    'Checked against CME on 2026-12-08: fed CME\'s own prices, this calculation reproduces CME\'s table to '+
+    'within 0.9 points; on these prices, within 2.6.</div>';
 
   renderPath(5);
 }
@@ -604,8 +613,8 @@ fedwatch();
       return {n,pct:(seg[seg.length-1]/seg[0]-1)*100};}).filter(Boolean).sort((x,y)=>y.pct-x.pct);
     const max=Math.max(...rows.map(r=>Math.abs(r.pct)),0.5);
     document.getElementById('fxbn').textContent=
-      'Percent change against USD, ECB fixing '+DATES[a]+' to '+DATES[END]+
-      ' (fixed ~14:10 CET, published ~16:00 CET). Green gained on the dollar, red lost. '+
+      'Percent change against USD, ECB rate of '+DATES[a]+' to ECB rate of '+DATES[END]+
+      ' (each a 21:10 SGT snapshot). Green gained on the dollar, red lost. '+
       'Sorted strongest to weakest. The window below is independent of the page range.';
     document.getElementById('fxbars').innerHTML=rows.map(r=>{
       const w=Math.abs(r.pct)/max*50, pos=r.pct>=0;
