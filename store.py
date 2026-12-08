@@ -105,18 +105,20 @@ def prefer_new(old, new):
     return new.combine_first(old)
 
 
-def lock_in(M, series, contracts, labels):
+def lock_in(M, series, contracts, labels, retired=()):
     """Merge this run's pulls into the master. Returns the merged series dict,
     the merged contracts dict, the new master frame, and the run's revisions.
 
     Every column already in the master stays, even if its source failed this
-    run or it was removed from series.py: that is what locks history in."""
+    run or it was removed from series.py: that is what locks history in.
+    The one exception is `retired` (series.RETIRED): ids removed on purpose,
+    which are dropped from the master."""
     today = pd.Timestamp(now_sgt().date())
     settle = today - pd.Timedelta(days=SETTLING_DAYS)
     revs = []
     merged = {}
     pulled = dict(series); pulled.update(contracts)
-    for col in sorted(set(pulled) | set(M.data.columns)):
+    for col in sorted((set(pulled) | set(M.data.columns)) - set(retired)):
         new = pulled.get(col)
         if new is not None:
             new = new.dropna()
@@ -146,7 +148,7 @@ def lock_in(M, series, contracts, labels):
     return out_series, out_contracts, frame, revs
 
 
-def validate(M, new, yahoo_daily):
+def validate(M, new, yahoo_daily, retired=()):
     """Checks before anything is saved. Blockers stop the save (and the run);
     warnings are written to the Checks sheet."""
     block, warn = [], []
@@ -157,7 +159,7 @@ def validate(M, new, yahoo_daily):
     if not new.index.is_unique:
         block.append("duplicate dates")
     if len(old):
-        gone = [c for c in old.columns if c not in new.columns]
+        gone = [c for c in old.columns if c not in new.columns and c not in retired]
         if gone:
             block.append(f"columns lost: {', '.join(gone[:5])}")
         if len(new) < len(old):

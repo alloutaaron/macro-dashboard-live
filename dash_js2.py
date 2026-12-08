@@ -296,13 +296,14 @@ put('sec-fx',{title:'Dollar and speculative positioning',
 put('sec-fx',{title:'Precious metals',keys:['GC=F','SI=F','PL=F','PA=F'],rebase:true,h:255,
  note:'Rebased over the visible range. Gold in particular trades like a currency — the one with no central bank — so it sits here beside the dollar rather than with industrial metals.'});
 
-// Yahoo ids (see the note on the % bar list), except IDR, which comes from the
-// ECB because Yahoo's IDR=X printed false 3-4% moves in Nov 2026.
-[['JPY=X','USD/JPY'],['KRW=X','USD/KRW'],['TWD=X','USD/TWD'],['SGD=X','USD/SGD'],
- ['CNY=X','USD/CNY onshore'],['CNH=F','USD/CNH offshore'],['HKD=X','USD/HKD (7.75–7.85 band)'],
- ['INR=X','USD/INR'],['IDR-ECB','USD/IDR (ECB fix)'],['THB=X','USD/THB'],['MYR=X','USD/MYR'],
- ['PHP=X','USD/PHP']]
- .forEach(([k,t])=>put('sec-fxlevels',{title:t,keys:[k],raw:true,h:155}));
+// ECB reference rates (series.py), one fixing a day at ~14:10 CET; CNH is the
+// CME future, the one non-ECB line. AUD is drawn as the market quotes it,
+// AUD/USD (dollars per AUD), so raw:false inverts the stored AUD per USD.
+[['JPY-ECB','USD/JPY'],['KRW-ECB','USD/KRW'],['SGD-ECB','USD/SGD'],['AUD-ECB','AUD/USD',false],
+ ['CNY-ECB','USD/CNY onshore'],['CNH=F','USD/CNH offshore (CME future)'],['HKD-ECB','USD/HKD (7.75–7.85 band)'],
+ ['INR-ECB','USD/INR'],['IDR-ECB','USD/IDR'],['THB-ECB','USD/THB'],['MYR-ECB','USD/MYR'],
+ ['PHP-ECB','USD/PHP']]
+ .forEach(([k,t,raw])=>put('sec-fxlevels',{title:t,keys:[k],raw:raw!==false,h:155}));
 
 // ---------------------------------------------------------------- crude
 put('sec-crude',{title:'Brent and WTI front futures',keys:['BZ=F','CL=F'],unit:'$/bbl',h:225,
@@ -520,7 +521,7 @@ fedwatch();
     card._render=function(){
       while(svg.firstChild)svg.removeChild(svg.firstChild); lgd.innerHTML='';
       const W=560,H=250,L=58,R=14,T=12,B=22;
-      const cutoff=DATES[Math.max(0,N-DEFAULT_SPAN)];
+      const cutoff=DATES[startIdx(DEFAULT_SPAN)];
       const series=names.map((n,i)=>({n,pts:econ[n].filter(p=>p[0]>=cutoff),
                                       c:CC[i%CC.length],on:!off[n]}));
       let lo=Infinity,hi=-Infinity; const all=new Set();
@@ -562,12 +563,15 @@ fedwatch();
 // ---------------------------------------------------------------- FX % bars
 (function(){
   const host=document.getElementById('sec-fx'); if(!host)return;
-  // Yahoo ids, not FRED's DEX*. FX moved to Yahoo on 2026-09-09 and this list was
-  // not updated, so eight of the ten pairs resolved to nothing and were filtered
-  // out silently — the card drew IDR and PHP alone, the only two already on Yahoo.
-  const FX=[['KRW=X','KRW'],['TWD=X','TWD'],['SGD=X','SGD'],['JPY=X','JPY'],
-            ['IDR-ECB','IDR'],['INR=X','INR'],['THB=X','THB'],['MYR=X','MYR'],
-            ['PHP=X','PHP'],['CNY=X','CNY'],['HKD=X','HKD']];
+  // ECB reference rates. A wrong id resolves to nothing and is filtered out
+  // silently (in Sept 2026 eight of ten pairs vanished that way), so ids here
+  // must match series.py.
+  const FX=[['KRW-ECB','KRW'],['SGD-ECB','SGD'],['JPY-ECB','JPY'],['AUD-ECB','AUD'],
+            ['IDR-ECB','IDR'],['INR-ECB','INR'],['THB-ECB','THB'],['MYR-ECB','MYR'],
+            ['PHP-ECB','PHP'],['CNY-ECB','CNY'],['HKD-ECB','HKD']];
+  // The ECB fixes once a day and publishes ~23:00 SGT, so the window ends at the
+  // latest fixing, not at the page's last date (which has no fix yet).
+  const END=(()=>{for(let i=N-1;i>=0;i--)if(FX.some(([k])=>S[k]&&S[k][i]!=null))return i;return N-1;})();
   let fxSpan=DEFAULT_SPAN;
   const card=document.createElement('div'); card.className='card';
   card.innerHTML='<div class="chead"><h3>Asia FX against the dollar</h3><p id="fxbn"></p></div>'+
@@ -580,18 +584,19 @@ fedwatch();
   card.style.gridColumn='1 / -1';      // full width, so the two charts below pair up
   host.insertBefore(card,host.firstChild);
   window.renderFxBars=function(){
-    // a 1D window needs two observations, so step back fxSpan bars and add one
-    const a=fxSpan?Math.max(0,N-1-fxSpan):0;
+    // 1D/3D/5D step back that many fixings; 1M and longer are CALENDAR spans
+    // (counting 365 rows as "1Y" reached back 17 months, since rows are weekdays)
+    const a=fxSpan&&fxSpan<=5?Math.max(0,END-fxSpan):startIdx(fxSpan,END);
     const rows=FX.map(([k,n])=>{
       const v=vals(k); if(!v)return null;
-      const seg=v.slice(a).filter(x=>x!=null);
+      const seg=v.slice(a,END+1).filter(x=>x!=null);
       if(seg.length<2)return null;
       return {n,pct:(seg[seg.length-1]/seg[0]-1)*100};}).filter(Boolean).sort((x,y)=>y.pct-x.pct);
     const max=Math.max(...rows.map(r=>Math.abs(r.pct)),0.5);
     document.getElementById('fxbn').textContent=
-      'Percent change against USD, '+DATES[a]+' to '+DATES[N-1]+
-      '. Green gained on the dollar, red lost. Sorted strongest to weakest. The window below is '+
-      'independent of the page range.';
+      'Percent change against USD, ECB fixing '+DATES[a]+' to '+DATES[END]+
+      ' (fixed ~14:10 CET, published ~16:00 CET). Green gained on the dollar, red lost. '+
+      'Sorted strongest to weakest. The window below is independent of the page range.';
     document.getElementById('fxbars').innerHTML=rows.map(r=>{
       const w=Math.abs(r.pct)/max*50, pos=r.pct>=0;
       return '<div class="hb"><span class="nm">'+r.n+'</span><span class="tr"><span class="fill" style="'+
@@ -848,7 +853,7 @@ document.getElementById('foot').textContent=
 
 document.querySelector('.topbar').addEventListener('click',e=>{
   const b=e.target.closest('button[data-r]'); if(!b)return;
-  DEFAULT_SPAN=+b.dataset.r||N;
+  DEFAULT_SPAN=+b.dataset.r||0;
   document.querySelectorAll('.topbar button[data-r]').forEach(x=>
     x.setAttribute('aria-pressed',x===b?'true':'false'));
   charts.forEach(st=>{resetView(st);draw(st);});

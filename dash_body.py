@@ -45,6 +45,10 @@ BODY = r"""
  <div class="row" id="sec-asiarates"></div>
 
  <h2 class="sec">Dollar and Asia FX</h2>
+ <p class="sub" style="margin:0">Asian currencies are ECB euro reference rates, converted to dollars:
+ one fixing at about 14:10 Frankfurt time (21:10 SGT in winter) on each ECB working day, published
+ around 16:00, so until about 23:00 SGT the latest point is the previous day's. They miss the US
+ session. USD/CNH is the CME future, the one exception.</p>
  <div class="row c2" id="sec-fx"></div>
  <div class="row c4" id="sec-fxlevels"></div>
 

@@ -78,8 +78,13 @@ function sourceLine(spec){
   return 'Source: '+out.join(' · ');
 }
 
-const charts=[]; let DEFAULT_SPAN=365;
-function resetView(st){st.view={a:Math.max(0,N-DEFAULT_SPAN),b:N-1};st.yman=null;}
+const charts=[]; let DEFAULT_SPAN=365;   // CALENDAR days; 0 = all history
+// First row on or after (DATES[end] - days). Rows are weekdays, so counting
+// rows made "1Y" show 17 months and "1M" six weeks (fixed 2026-12-08).
+function startIdx(days,end){end=end==null?N-1:end; if(!days)return 0;
+  const t=new Date(DATES[end]+'T00:00:00Z'); t.setUTCDate(t.getUTCDate()-days);
+  const iso=t.toISOString().slice(0,10), i=DATES.findIndex(d=>d>=iso); return i<0?0:i;}
+function resetView(st){st.view={a:startIdx(DEFAULT_SPAN),b:N-1};st.yman=null;}
 
 // The SVG node and its handlers are created ONCE. draw() replaces only the
 // contents. Rebuilding the node mid-drag destroyed the element holding pointer

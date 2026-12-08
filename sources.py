@@ -11,7 +11,7 @@ exactly the failure this project keeps hitting.
 
     treasury_par_yields()   US CMT curve, 1Mo-30Yr, from Treasury itself
     jgb_yields()            Japan JGB curve, 1Y-40Y, from MOF
-    ecb_fx()                ECB daily reference rates via Frankfurter
+    ecb_fx()                ECB euro reference rates, from the ECB's own file
 """
 import csv, io, json, ssl, urllib.request, datetime as dt
 import certifi
@@ -196,32 +196,46 @@ def jgb_yields(history=True):
 
 
 # ------------------------------------------------------------------------ ECB
-# Frankfurter serves ECB daily reference rates as JSON, no key. Used as an
-# INDEPENDENT CROSS-CHECK on Yahoo's FX rather than as the primary: ECB fixes
-# once a day at 16:00 CET, which is a reference rate and not a market close.
-# ECB does not publish TWD at all.
-FRANK = "https://api.frankfurter.dev/v1/{path}?base=USD&symbols={syms}"
-ECB_SYMS = ["JPY", "CNY", "KRW", "SGD", "INR", "THB", "MYR", "PHP", "IDR", "EUR"]
+# Every Asian currency on the page comes from the ECB's euro reference rates,
+# read from the ECB's own full-history file (keyless, ~650 KB, since 1999).
+# Per the ECB (checked 2026-12-08): rates come from a concertation between
+# European central banks at about 14:10 CET and are published at about 16:00
+# CET on every TARGET working day; "for information purposes only". One fixed
+# moment for every currency, unlike Yahoo's daily FX bars, whose "close"
+# matched no fixed time of day (measured 2026-12-08). Quoted per euro; per
+# dollar is X/EUR divided by USD/EUR from the same fixing. No TWD, no CNH.
+ECB_HIST = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip"
 
 
 def ecb_fx(start=None):
-    """{ccy: [(date, per_usd)]} from the ECB. `start` gives a date range."""
-    syms = ",".join(ECB_SYMS)
-    path = f"{start}.." if start else "latest"
+    """{ccy: [(date, units per USD)]} from the ECB's history file, from `start`.
+    EUR is included (euros per dollar)."""
+    import zipfile
     try:
-        j = json.loads(_get(FRANK.format(path=path, syms=syms)).decode())
+        z = zipfile.ZipFile(io.BytesIO(_get(ECB_HIST)))
+        text = z.read(z.namelist()[0]).decode("utf-8")
     except Exception as e:
         print(f"  ECB FX failed: {type(e).__name__}")
         return {}
+    first = dt.date.fromisoformat(str(start)) if start else dt.date.min
     out = {}
-    if "rates" in j and isinstance(next(iter(j["rates"].values()), None), dict):
-        for d, rr in j["rates"].items():           # date-range shape
-            for c, v in rr.items():
-                out.setdefault(c, []).append((dt.date.fromisoformat(d), float(v)))
-    else:                                          # single-date shape
-        d = dt.date.fromisoformat(j["date"])
-        for c, v in j.get("rates", {}).items():
-            out.setdefault(c, []).append((d, float(v)))
+    for row in csv.DictReader(io.StringIO(text)):
+        d = dt.date.fromisoformat(row["Date"])
+        try:
+            usd = float(row["USD"])                 # dollars per euro
+        except (KeyError, ValueError):
+            continue
+        if d < first:
+            continue
+        out.setdefault("EUR", []).append((d, 1 / usd))
+        for c, v in row.items():
+            if not c or c in ("Date", "USD"):
+                continue
+            try:
+                v = float(v) / usd
+            except (TypeError, ValueError):
+                continue                            # "N/A": not quoted that day
+            out.setdefault(c.strip(), []).append((d, v))
     for c in out:
         out[c].sort()
     return out

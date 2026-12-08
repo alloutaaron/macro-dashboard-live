@@ -17,7 +17,7 @@ import certifi, pandas as pd
 
 warnings.filterwarnings("ignore")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from series import (SERIES, DERIVED, source_of, FF_MONTHS, BRENT_MONTHS,  # noqa: E402
+from series import (SERIES, DERIVED, RETIRED, source_of, FF_MONTHS, BRENT_MONTHS,  # noqa: E402
                     ADB_BASE, ADB_ECONOMIES, ADB_NAMES, ADB_INDICATORS,
                     CFTC_URL, CFTC_CONTRACTS,
                     TV_CAL, TV_COUNTRIES, TV_NAMES, TV_UA, CAL_BACK)
@@ -212,10 +212,15 @@ def main():
     contracts = {t: yc[t].dropna() for t in ff_tk + bz_tk if t in yc.columns}
     # Everything the master holds goes back into the panel, so a series whose
     # source failed this run still draws from its locked-in history.
-    ok, contracts, frame, revs = store.lock_in(M, ok, contracts, labels)
-    block, warn = store.validate(M, frame, ytk)
+    retired = [c for c in RETIRED if c in M.data.columns]
+    if retired:
+        print(f"  retiring from the master: {', '.join(sorted(retired))}")
+    ok, contracts, frame, revs = store.lock_in(M, ok, contracts, labels, RETIRED)
+    block, warn = store.validate(M, frame, ytk, RETIRED)
     check = store.save(M, frame, labels, units, srcs, full, block, warn, revs,
-                       notes=f"{len(failed)} series failed at source" if failed else "")
+                       notes="; ".join(x for x in (
+                           f"{len(failed)} series failed at source" if failed else "",
+                           f"retired {', '.join(sorted(retired))}" if retired else "") if x))
     print(f"  master: {check['Result']}; {check['Dates']} dates, +{check['New dates']} new, "
           f"+{check['New values']} values, {check['Series revised']} series revised, "
           f"{check['Warnings']} warnings")
@@ -236,33 +241,6 @@ def main():
         s2 = s_.dropna()
         if len(s2):
             last_real[sid] = str(s2.index[-1])[:10]
-
-    # ---- FX sanity: Yahoo is primary, the ECB fix is an independent second
-    # opinion. They use different conventions (continuous rate vs a 16:00 CET
-    # fixing) so they never match exactly; the point is to catch a feed that has
-    # silently broken, not to chase basis points.
-    try:
-        import sources
-        ecb = sources.ecb_fx()
-        pairs = {"KRW": "KRW=X", "SGD": "SGD=X", "JPY": "JPY=X", "INR": "INR=X",
-                 "THB": "THB=X", "MYR": "MYR=X", "CNY": "CNY=X",
-                 "PHP": "PHP=X"}
-        bad = []
-        for ccy, tk in pairs.items():
-            if ccy not in ecb or tk not in ok:
-                continue
-            ed, ev = ecb[ccy][-1]
-            yv = ok[tk].dropna()
-            yv = yv[yv.index <= pd.Timestamp(ed)]
-            if not len(yv):
-                continue
-            d = abs(float(yv.iloc[-1]) / ev - 1) * 100
-            if d > 2.0:
-                bad.append(f"{ccy} {d:.2f}%")
-        print(f"  FX cross-check vs ECB: {len(pairs)} pairs"
-              + (f" — DIVERGENT: {', '.join(bad)}" if bad else " — all within 2%"))
-    except Exception as e:
-        print(f"  FX cross-check skipped: {type(e).__name__}")
 
     # ---- daily panel. ffill 5 business days so a line is not broken by a market
     # holiday in one country; monthly series get 45 days so CPI holds until the
@@ -309,6 +287,12 @@ def main():
               "DGASUSGULF", "DJFUELUSGULF"}
     for c in panel.columns:
         panel[c] = panel[c].ffill(limit=130 if c in slow else (1 if c in lagged else 5))
+    # ECB fixings publish ~23:00 SGT, so for most of the day the newest row has
+    # no fix yet. Carrying yesterday's into it would draw a flat last step and a
+    # 0.0% one-day move that read as live: bridge holidays, never the tail.
+    for c in (s[2] for s in SERIES if s[1] == "ecb"):
+        if c in panel.columns and c in ok:
+            panel.loc[panel.index > ok[c].dropna().index.max(), c] = float("nan")
     panel = panel[panel.index <= pd.Timestamp.today().normalize()]
 
 

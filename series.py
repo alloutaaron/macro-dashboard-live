@@ -29,9 +29,9 @@ SOURCES = {
  "yf":    ("Yahoo Finance",
            "https://finance.yahoo.com/quote/",
            "Exchange closes and continuous quotes."),
- "ecb":   ("European Central Bank, via Frankfurter",
-           "https://frankfurter.dev/",
-           "Daily euro reference rates, ~16:00 CET. Used to cross-check FX."),
+ "ecb":   ("European Central Bank, euro reference rates",
+           "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
+           "Fixed ~14:10 CET, published ~16:00 CET each working day; converted to per USD."),
  "adb":   ("AsianBondsOnline (Asian Development Bank)",
            "https://asianbondsonline.adb.org/",
            "Asia local-currency benchmark yield spreads, previous trading day's bid."),
@@ -150,28 +150,28 @@ SERIES = [
  ("Dollar","yf","DX-Y.NYB","DXY","idx",False),
 
  # ---------- Asia FX  (inverted: up = currency stronger)
- # Yahoo, not FRED. FRED's H.10 block (DEXKOUS, DEXJPUS, ...) is a WEEKLY
- # release and was measured 10 days stale on 2026-09-07, which drew every Asian
- # cross as a flat line at a price that had moved 2.7%. Yahoo carries all of
- # these same-day and agreed with FRED to ~0.3% on every date FRED was fresh.
- # ECB reference rates cross-check these on every fetch; see check_fx().
- ("Asia FX","yf","KRW=X","KRW","per USD",True),
- ("Asia FX","yf","TWD=X","TWD","per USD",True),
- ("Asia FX","yf","SGD=X","SGD","per USD",True),
- ("Asia FX","yf","JPY=X","JPY","per USD",True),
- ("Asia FX","yf","INR=X","INR","per USD",True),
- ("Asia FX","yf","THB=X","THB","per USD",True),
- ("Asia FX","yf","MYR=X","MYR","per USD",True),
- ("Asia FX","yf","CNY=X","CNY onshore","per USD",True),
- # IDR from the ECB's daily reference rate, not Yahoo: Yahoo's IDR=X
- # alternated between ~17,500 and ~18,200 day to day in Nov 2026 (3-4% false
- # moves; ECB steady at ~18,250). The ECB fixes once a day at ~16:00 CET, so
- # at 08:30 SGT the latest point is yesterday's.
- ("Asia FX","ecb","IDR-ECB","IDR","per USD",True),
+ # All from the ECB's euro reference rates (see sources.ecb_fx): one publisher,
+ # one fixing at ~14:10 CET (21:10 SGT in winter), published ~16:00 CET each
+ # working day, so the latest point is the previous fix until ~23:00 SGT.
+ # Replaced Yahoo on 2026-12-08: Yahoo's daily FX "close" matched no fixed time
+ # of day, and its IDR=X printed false 3-4% moves (30 since 2015, 4 in Nov-Dec
+ # 2026). FRED's H.10 (DEX*) is a weekly release, 10 days stale when measured.
+ # TWD dropped (the ECB does not publish it; Aaron does not need it).
+ # AUD: the Asia-Pacific commodity currency, shown on the page as AUD/USD.
+ ("Asia FX","ecb","JPY-ECB","JPY","per USD",True),
+ ("Asia FX","ecb","KRW-ECB","KRW","per USD",True),
+ ("Asia FX","ecb","SGD-ECB","SGD","per USD",True),
+ ("Asia FX","ecb","CNY-ECB","CNY onshore","per USD",True),
  # HKD trades in a 7.75-7.85 band against the dollar; where it sits in the
  # band is a read on Hong Kong dollar liquidity.
- ("Asia FX","yf","HKD=X","HKD","per USD",True),
- ("Asia FX","yf","PHP=X","PHP","per USD",True),
+ ("Asia FX","ecb","HKD-ECB","HKD","per USD",True),
+ ("Asia FX","ecb","INR-ECB","INR","per USD",True),
+ ("Asia FX","ecb","IDR-ECB","IDR","per USD",True),
+ ("Asia FX","ecb","THB-ECB","THB","per USD",True),
+ ("Asia FX","ecb","MYR-ECB","MYR","per USD",True),
+ ("Asia FX","ecb","PHP-ECB","PHP","per USD",True),
+ ("Asia FX","ecb","AUD-ECB","AUD","per USD",True),
+ # CME USD/CNH future via Yahoo: the one non-ECB FX line (the ECB has no CNH).
  ("Asia FX","yf","CNH=F","CNH offshore","per USD",True),
 
  # ---------- Crude
@@ -368,3 +368,12 @@ CFTC_URL = "https://publicreporting.cftc.gov/resource/gpe5-46if.json"
 CFTC_CONTRACTS = [("USD INDEX","USD index"),("EURO FX","EUR"),("JAPANESE YEN","JPY"),
                   ("BRITISH POUND","GBP"),("AUSTRALIAN DOLLAR","AUD"),
                   ("CHINESE RENMINBI-HK (CNH)","CNH")]
+
+
+# Columns deliberately removed from the master Excel file. Without this list the
+# store keeps every column forever and its checks block a run that drops one.
+RETIRED = {
+    # Yahoo Asia FX, replaced by ECB reference rates on 2026-12-08
+    "JPY=X", "KRW=X", "TWD=X", "SGD=X", "CNY=X", "HKD=X", "INR=X", "IDR=X",
+    "THB=X", "MYR=X", "PHP=X",
+}
