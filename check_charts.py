@@ -213,7 +213,7 @@ if(rows.length){
 
 console.log('');
 console.log('EVERY CHART: does it actually draw any data?');
-var SECS=['sec-fed','sec-bs','sec-rates','sec-asiarates','sec-fx','sec-fxlevels',
+var SECS=['sec-fed','sec-bs','sec-infl','sec-jobs','sec-rates','sec-asiarates','sec-fx','sec-fxlevels',
           'sec-crude','sec-crude2','sec-products','sec-metals-norm','sec-metals-ind',
           'sec-asiaeq','sec-asiaeq-ind','sec-ai'];
 var emptyCharts=[];
@@ -227,7 +227,7 @@ SECS.forEach(function(sid){
     var paths=descendants(c).filter(function(e){
       return (e.tagName==='PATH'||e.tagName==='POLYLINE')&&e.classList.contains('ln');});
     var bars=descendants(c).filter(function(e){return e.classList.contains('hb')||
-      e.classList.contains('fwb')||e.classList.contains('mt');});
+      e.classList.contains('fwb')||e.classList.contains('mt')||e.classList.contains('bar');});
     lines+=paths.length;
     titles.push(title+' ['+paths.length+' lines'+(bars.length?', '+bars.length+' bars':'')+']');
     if(!paths.length&&!bars.length)emptyCharts.push(sid+' / '+title);

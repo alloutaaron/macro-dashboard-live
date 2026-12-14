@@ -47,6 +47,12 @@ const LIVE=(location.protocol==='http:'||location.protocol==='https:')&&
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function lbl(iso,span){const[y,m,d]=iso.split('-');
   return span<=45 ? (+d)+' '+MON[+m-1] : MON[+m-1]+'-'+y.slice(2);}
+// The period a monthly or weekly release describes. Monthly points sit on the
+// first business day of their month; a claims week (ending Saturday) is rolled
+// to the Monday after it, so step back two days to name the week.
+function per(iso,freq){const t=new Date(iso+'T00:00:00Z');
+  if(freq==='W'){t.setUTCDate(t.getUTCDate()-2); return 'w/e '+t.getUTCDate()+' '+MON[t.getUTCMonth()];}
+  return MON[t.getUTCMonth()]+'-'+String(t.getUTCFullYear()).slice(2);}
 function vals(k,raw){const a=S[k];if(!a)return null;const inv=!raw&&M[k]&&M[k].invert;
   return a.map(v=>v==null?null:(inv?1/v:v));}
 // decimals chosen from the axis SPAN, not the value: a series living between
@@ -55,6 +61,9 @@ function decs(span){ if(!isFinite(span)||span<=0)return 2;
   const d=Math.ceil(-Math.log10(span/4))+1; return Math.max(0,Math.min(4,d)); }
 function fmt(v,u,d){ if(v==null||!isFinite(v))return '–';
   if(u==='$bn'){ return Math.abs(v)>=1000?(v/1000).toFixed(2)+'T':v.toFixed(0)+'bn'; }
+  if(u==='k') return (d!=null?v.toFixed(d):v.toFixed(0))+'k';
+  if(u==='pp'&&d==null) return v.toFixed(2);
+  if(u==='mn') return (d!=null?v.toFixed(d):v.toFixed(2))+'mn';
   if(d!=null) return v.toFixed(d);
   const a=Math.abs(v);
   if(a>=10000)return v.toLocaleString(undefined,{maximumFractionDigits:0});
@@ -116,13 +125,20 @@ function sourceLine(spec){
   return 'Source: '+out.join(' · ');
 }
 
+// Period of the last value of a monthly or weekly line, for its legend entry:
+// the month a release describes, never a change over a daily range.
+function lastPer(s,dates){let j=s.v.length-1; while(j>=0&&s.v[j]==null)j--; return j<0?'':per(dates[j],s.freq);}
+
 const charts=[]; let DEFAULT_SPAN=365;   // CALENDAR days; 0 = all history
 // First row on or after (DATES[end] - days). Rows are weekdays, so counting
 // rows made "1Y" show 17 months and "1M" six weeks (fixed 2026-12-08).
 function startIdx(days,end){end=end==null?N-1:end; if(!days)return 0;
   const t=new Date(DATES[end]+'T00:00:00Z'); t.setUTCDate(t.getUTCDate()-days);
   const iso=t.toISOString().slice(0,10), i=DATES.findIndex(d=>d>=iso); return i<0?0:i;}
-function resetView(st){st.view={a:startIdx(DEFAULT_SPAN),b:N-1};st.yman=null;}
+// Monthly charts keep at least spec.minDays in view: a 1M view of a monthly
+// series is one point and draws nothing.
+function resetView(st){const md=(st.spec&&st.spec.minDays)||0;
+  st.view={a:startIdx(DEFAULT_SPAN&&md?Math.max(DEFAULT_SPAN,md):DEFAULT_SPAN),b:N-1};st.yman=null;}
 
 // The SVG node and its handlers are created ONCE. draw() replaces only the
 // contents. Rebuilding the node mid-drag destroyed the element holding pointer
@@ -201,8 +217,11 @@ function attach(st){
     st.geom.cross.setAttribute('x2',st.geom.X(i));
     st.geom.cross.setAttribute('opacity',1);
     let html='<div class="d">'+dates[i]+'</div>';
-    st.geom.sets.filter(s=>s.on).forEach(s=>{const v=s.v[i];
-      html+='<div class="r"><span><i style="background:'+s.c+'"></i>'+s.label+'</span><b>'+
+    st.geom.sets.filter(s=>s.on).forEach(s=>{let v=s.v[i], pd='';
+      // a monthly line has a value on one row a month: show the latest release
+      // at or before the cursor, and the period it describes
+      if(s.sp){let j=i; while(j>=0&&s.v[j]==null)j--; v=j>=0?s.v[j]:null; if(j>=0)pd=' <small>'+per(dates[j],s.freq)+'</small>';}
+      html+='<div class="r"><span><i style="background:'+s.c+'"></i>'+s.label+pd+'</span><b>'+
         (st.spec.rebase?(v==null?'–':(v>0?'+':'')+v.toFixed(1)+'%'):fmt(v,s.unit))+'</b></div>';});
     tip.innerHTML=html; tip.style.display='block';
     tip.style.left=Math.min(window.innerWidth-tip.offsetWidth-12,ev.clientX+14)+'px';
@@ -253,8 +272,11 @@ function draw(st){
   let sets=spec.keys.filter(k=>S[k]).map((k,i)=>{
     let v=vals(k,spec.raw).slice(a,b+1);
     if(spec.rebase){const base=v.find(x=>x!=null);if(base)v=v.map(x=>x==null?null:(x/base-1)*100);}
+    const m=M[k]||{};
     return {k,v,c:st.cols[k]||CC[i%CC.length],on:!st.off[k],
-            label:(M[k]&&M[k].label)||k,unit:(M[k]&&M[k].unit)||''};
+            label:m.label||k,unit:m.unit||'',sp:!!m.sparse,freq:m.freq||'M',
+            // longest gap a line may bridge: a missing release breaks it
+            gap:m.freq==='W'?12:47};
   });
   if(!sets.length){st.geom=null;
     const t=el('text',{x:W/2,y:H/2,'text-anchor':'middle',class:'ax'});
@@ -285,6 +307,7 @@ function draw(st){
     // "-480bn" gridline under the Fed balance sheet.
     const p=(hi-lo)*.09;lo=lo<0?lo-p:0;hi+=p;
   } else { [lo,hi]=range(prim.length?prim:sets.filter(s=>s.on)); }
+  if(spec.bars&&!st.yman){const p=(hi-lo)*.04; if(lo>0)lo=0; if(hi<0)hi=0; if(lo<0)lo-=p;}
   if(st.yman){lo=st.yman.lo;hi=st.yman.hi;}
   let lo2=0,hi2=1; if(sec.length)[lo2,hi2]=range(sec);
 
@@ -337,9 +360,22 @@ function draw(st){
   sets.filter(s=>s.on).sort((p,q)=>(p.k===lead)-(q.k===lead)).forEach(s=>{
     if(spec.stack&&spec.stack.includes(s.k))return;
     const YY=A2.includes(s.k)?Y2:Y;
-    let d='',pen=false;
-    s.v.forEach((x,i)=>{if(x==null||!isFinite(x)){pen=false;return;}
-      d+=(pen?'L':'M')+X(i).toFixed(1)+' '+YY(x).toFixed(1)+' ';pen=true;});
+    let d='',pen=false,li=-1; const pts=[];
+    const day=i=>Date.parse(dates[i]+'T00:00:00Z')/864e5;
+    s.v.forEach((x,i)=>{if(x==null||!isFinite(x)){if(!s.sp)pen=false;return;}
+      if(s.sp&&li>=0&&day(i)-day(li)>s.gap)pen=false;
+      d+=(pen?'L':'M')+X(i).toFixed(1)+' '+YY(x).toFixed(1)+' ';pen=true;li=i;if(s.sp)pts.push(i);});
+    // Monthly change as bars from zero (payrolls): a change, so zero is the baseline.
+    if(spec.bars&&s.sp){
+      const bw=Math.max(1.2,Math.min(9,(W-L-RR)/Math.max(1,span-1)*21*.62)), y0=YY(Math.max(lo,Math.min(hi,0)));
+      pts.forEach(i=>{const y=YY(s.v[i]);
+        svg.appendChild(el('rect',{x:(X(i)-bw/2).toFixed(1),y:Math.min(y,y0).toFixed(1),width:bw.toFixed(1),
+          height:Math.max(.6,Math.abs(y-y0)).toFixed(1),fill:s.c,class:'bar'}));});
+      return;
+    }
+    // a dot on each release, while there are few enough to see
+    if(s.sp&&pts.length<=90)pts.forEach(i=>svg.appendChild(el('circle',{cx:X(i).toFixed(1),
+      cy:YY(s.v[i]).toFixed(1),r:(1.9*fs).toFixed(1),fill:s.c,class:'pt'})));
     const w=s.k===lead?2.2:1.5;
     if(d)svg.appendChild(el('path',{d:d,class:'ln',stroke:s.c,
       'stroke-dasharray':(spec.dash||[]).includes(s.k)?'4 3':'',
@@ -378,7 +414,7 @@ function draw(st){
     btn.innerHTML='<i style="background:'+s.c+'"></i>'+s.label+
       (A2.includes(s.k)?' <span style="font-size:10px;color:#8B95A3">(right)</span>':'')+
       ' <b>'+(spec.rebase?(last==null?'–':(last>0?'+':'')+last.toFixed(1)+'%'):fmt(last,s.unit))+'</b>'+
-      (spec.rebase?'':chg(v,s.unit));
+      (spec.rebase?'':s.sp?' <em>'+lastPer(s,dates)+'</em>':chg(v,s.unit));
     btn.title='Latest value and its change over the range shown. Click to hide or show the line.';
     btn.addEventListener('click',()=>{st.off[s.k]=!st.off[s.k];draw(st);});
     st.lg.appendChild(btn);

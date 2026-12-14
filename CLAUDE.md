@@ -12,6 +12,11 @@ master Excel down from the Release -> `fetch.py` -> master back up ->
 `build_dashboard.py` -> `check_charts.py` (runs the page in Node; must pass, or
 nothing deploys) -> GitHub Pages. `check_panel.py` reports but never blocks.
 
+**Monthly and weekly releases** (the Inflation and jobs section) come from
+`macro.py`: each value sits only on the row of the month or week it describes,
+never forward-filled, and the page joins them with a dot per release
+(`sparse` in the meta). Keep any new monthly series there, not in `SERIES`.
+
 `panel.json` is published beside the page; the overnight note and the Overnight
 Tape download it (`../Macro Dashboard/get_panel.py`), so a series id they read
 must not be renamed without updating them. One run is timed for 06:17 SGT, an
@@ -44,6 +49,13 @@ Run it now: Actions tab -> refresh -> Run workflow, or
   published method plus two rules inferred from CME's own table (comment in
   `dash_js2.py`); check it against CME's FedWatch "Probabilities" view.
   Futures contract months roll on their own (`_months` in `series.py`).
+- **Supercore CPI weights**: `CPI_RI` in `macro.py` needs each new
+  December's relative importance (core services, rent, OER), which BLS
+  publishes in January or February. BLS refuses scripts (403); read it in a
+  browser. Missing, the new year reuses the latest weights and the run warns.
+- **PCE breadth** (Warsh's share of items up >3%) reads BEA's underlying
+  workbook; if table 2.4.4U's layout changes, `macro.py` raises and the run
+  keeps the published values rather than blanking the chart.
 - **ADB** stopped serving the US series and the yield-volatility download
   (found 2026-12-07); one rejected country fails the whole request.
 - **Asian FX** all comes from the ECB's euro reference rates (its own

@@ -186,6 +186,38 @@ put('sec-bs',{title:'Fed balance sheet — liabilities',
  keys:['WCICL','WRBWFRBL','WTREGEN'],unit:'$bn',h:220,
  note:'How the assets are funded.'});
 
+// ------------------------------------------------------ inflation and jobs
+// Monthly and weekly releases (macro.py): one point per release, joined, with a
+// gap where a release is missing. Sources come from the meta, as everywhere.
+put('sec-infl',{title:'CPI',keys:['CPI_YY','CORECPI_YY','SUPERCPI_YY'],unit:'%',minDays:1826,h:230,
+ note:'Core leaves out food and energy. Supercore is core services less rent and owners’ equivalent rent, which BLS does not publish: it is built here from the components with BLS’s own weights, and matches published monthly figures (Oct 2026 0.40%, Nov 0.45%). No October 2025 CPI was published (government shutdown), so October 2025 and October 2026 have no year-on-year figure.'});
+put('sec-infl',{title:'PCE — the Fed’s target measure',keys:['PCE_YY','COREPCE_YY','SUPERPCE_YY'],unit:'%',minDays:1826,h:230,
+ refs:[{y:2,label:'2% target'}],
+ note:'Supercore PCE is services excluding energy and housing, as published by BEA. PCE arrives about two weeks after CPI and weights items by what is spent on them, including what employers and government pay for healthcare.'});
+put('sec-infl',{title:'Producer prices (PPI)',keys:['PPI_YY','COREPPI_YY','COREPPIX_YY'],unit:'%',minDays:1826,h:230,
+ note:'Final demand: prices received by US producers. The core that also leaves out trade services is the one usually quoted, because trade services are retailers’ and wholesalers’ margins, which swing with their markups rather than with costs.'});
+put('sec-infl',{title:'Underlying trend',keys:['MEDCPI','TRIMPCE','STICKYCPI'],unit:'%',minDays:1826,h:230,
+ note:'Three ways to see past outliers. Median CPI (Cleveland Fed): the price change of the middle item. Trimmed-mean PCE (Dallas Fed): drops the biggest risers and fallers each month. Sticky CPI (Atlanta Fed): only items whose prices change rarely, such as rents and insurance, so it shows where inflation is settling.'});
+put('sec-infl',{title:'How broad is inflation? (Warsh’s measure)',keys:['BREADTH12','BREADTH6'],unit:'%',minDays:1826,h:230,
+ refs:[{y:32,label:'2000–19 average'}],
+ note:'Share of the detailed PCE items whose prices rose more than 3%, over 12 months and over 6 months annualized. Chair Warsh cites it: 54% in August 2026, 32% in the two decades before the pandemic, about 77% at the peak. His item list is not published; this counts each bottom-level line of BEA table 2.4.4U equally (about 220 items), which gives the same 32% for 2000–19 and 51% for October 2026 against his 52%.'});
+put('sec-infl',{title:'Wages and expected inflation',keys:['AHE_YY','WAGETRACK','EXPINF1Y'],unit:'%',minDays:1826,h:230,
+ note:'Average hourly earnings, all private workers: it moves when the mix of who is employed changes. The Atlanta Fed tracker follows the same people’s pay (median, 3-month average), so it is steadier. Expected inflation over the next year is the Cleveland Fed’s model estimate.'});
+put('sec-jobs',{title:'Jobless claims (weekly)',keys:['IC4WSA_K','ICSA_K','CCSA_MN'],axis2:['CCSA_MN'],dash:['ICSA_K'],
+ lead:'IC4WSA_K',minDays:730,h:230,
+ note:'Initial claims are new filings for unemployment benefit, the most timely read on layoffs (dashed: the raw weekly figure; solid: its 4-week average). Continuing claims, right axis in millions, count people still claiming: rising means the laid-off are taking longer to find work.'});
+put('sec-jobs',{title:'Nonfarm payrolls, change on the month',keys:['NFP_CHG'],bars:true,unit:'k',minDays:1826,h:230,
+ note:'Jobs added or lost each month, in thousands, from the BLS survey of employers. Each month is revised twice after it is first published. With All history selected, 2020 dwarfs everything else.'});
+put('sec-jobs',{title:'Unemployment',keys:['UNRATE_M','U6_M'],axis2:['U6_M'],unit:'%',minDays:1826,h:230,
+ note:'U-3 is the headline rate. U-6, right axis, adds people working part-time who want full-time work and people who want a job but have stopped looking. No October 2025 figure was published (government shutdown).'});
+put('sec-jobs',{title:'Employed share of 25–54-year-olds',keys:['EPOP2554'],unit:'%',minDays:1826,h:230,
+ note:'Prime-age employment-to-population ratio. Unlike the unemployment rate it is not flattered by people giving up looking, and an ageing population does not drag it down.'});
+put('sec-jobs',{title:'Job openings, quits and hires (JOLTS)',keys:['JOLTS_OPEN','JOLTS_HIRE','JOLTS_QUIT'],unit:'%',minDays:1826,h:230,
+ note:'All three as rates: openings as a % of jobs plus openings, hires and quits as a % of employment. Quits tend to lead wage growth, because people quit when they are confident of a better job. Published about five weeks after the month.'});
+put('sec-jobs',{title:'Sahm rule recession indicator',keys:['SAHM'],unit:'pp',minDays:1826,h:230,
+ refs:[{y:0.5,label:'0.50 trigger'}],
+ note:'The 3-month average unemployment rate minus its lowest 3-month average of the past year, in percentage points. A reading of 0.5 or more has come near the start of past US recessions; it is a rule of thumb, not a forecast.'});
+
 // ---------------------------------------------------------------- curve
 put('sec-rates',{title:'Treasury curve levels',
  keys:['DGS3MO','DGS2','DGS5','DGS10','DGS30'],lead:'DGS10',unit:'%',h:240,
@@ -193,6 +225,9 @@ put('sec-rates',{title:'Treasury curve levels',
 put('sec-rates',{title:'Curve spreads',
  keys:['T10Y2Y','DGS30-DGS5','FWD10Y10Y'],axis2:['FWD10Y10Y'],unit:'%',h:240,
  note:'2s10s and 5s30s, the two most-traded curve trades, on the left; the 10y10y forward (2×20y − 10y) on the right — the far-forward rate, which strips near-term policy out of the long end.'});
+put('sec-rates',{title:'Forward rates',
+ keys:['FWD1Y1Y','FWD2Y1Y','FWD5Y5Y','FWD10Y10Y','FWD20Y10Y','EFFR'],dash:['EFFR'],unit:'%',h:240,
+ note:'The rate the Treasury curve implies for a future period: 1y1y is the 1-year rate one year from now; 5y5y the 5-year rate five years from now. The front forwards against fed funds (EFFR, dashed) show the policy path priced; 5y5y and beyond read as the long-run neutral rate plus term premium. Computed from Treasury par yields, within a few bp of the zero-coupon method. The traded benchmarks are SOFR swap forwards, whose prices are not free.'});
 put('sec-rates',{title:'Curve butterflies',
  keys:['FLY-2-5-10','FLY-2-10-30','FLY-5-10-30'],unit:'bp',h:240,
  note:'2 × belly minus both wings, in bp. Above zero the belly yields more than the wings (belly cheap); a rising fly is the belly cheapening. A fly isolates curvature: it moves when the middle of the curve does something the ends do not.'});

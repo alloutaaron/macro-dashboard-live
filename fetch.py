@@ -22,6 +22,7 @@ from series import (SERIES, DERIVED, RETIRED, source_of, FF_MONTHS, BRENT_MONTHS
                     CFTC_URL, CFTC_CONTRACTS,
                     TV_CAL, TV_COUNTRIES, TV_NAMES, TV_UA, CAL_BACK)
 import store  # noqa: E402
+import macro  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"; DATA.mkdir(exist_ok=True)
@@ -369,6 +370,22 @@ def main():
         meta["FWD10Y10Y"] = {"group": "Curve", "label": "10y10y forward", "unit": "%",
                              "invert": False, "src": "derived"}
 
+    # More forwards, the same way as 10y10y: the rate for t years starting in s
+    # years is ((s+t)*y[s+t] - s*y[s]) / t, from Treasury par yields. That treats
+    # par yields as zero-coupon yields, which is within a few bp for these tenors.
+    # The traded benchmarks are SOFR swap forwards; those prices are not free.
+    for key, label, (a, ta), (b, tb) in (
+            ("FWD1Y1Y", "1y1y forward", ("DGS1", 1), ("DGS2", 2)),
+            ("FWD2Y1Y", "2y1y forward", ("DGS2", 2), ("DGS3", 3)),
+            ("FWD5Y5Y", "5y5y forward", ("DGS5", 5), ("DGS10", 10)),
+            ("FWD20Y10Y", "20y10y forward", ("DGS20", 20), ("DGS30", 30))):
+        if {a, b} <= set(panel.columns):
+            panel[key] = (tb * panel[b] - ta * panel[a]) / (tb - ta)
+            last_real[key] = _derived_last(a, b)
+            derived_legs[key] = (a, b)
+            meta[key] = {"group": "Curve", "label": label, "unit": "%",
+                         "invert": False, "src": "derived"}
+
     # Butterflies, in bp: 2 x belly minus both wings. Positive means the belly
     # yields more than the wings (belly cheap); a rising fly is the belly
     # cheapening against the wings.
@@ -566,6 +583,16 @@ def main():
         except Exception as e:
             print(f"  CFTC {label} failed: {type(e).__name__}")
 
+    # ---- monthly and weekly releases (macro.py): one value on the row of the
+    # month or week it describes, never forward-filled
+    print("Macro releases …")
+    mser, mmeta = macro.build(fred, get)
+    for key, s_ in mser.items():
+        panel[key] = macro.place(panel.index, s_)
+        meta[key] = mmeta[key]
+        s2 = s_.dropna()
+        last_real[key] = str(s2.index[-1])[:10] if len(s2) else None
+
     out = {
         "dates": [d.strftime("%Y-%m-%d") for d in panel.index],
         "series": {c: [None if pd.isna(v) else round(float(v), 4) for v in panel[c]]
@@ -580,8 +607,9 @@ def main():
         # would otherwise say "Computed here" and name no publisher at all,
         # which is exactly the question the source line exists to answer.
         "meta": {c: dict(meta[c], last_real=last_real.get(c),
-                         **dict(zip(("srckey", "source", "source_url"),
-                                    _resolve_source(c, meta[c].get("src", "derived")))))
+                         **({} if "source" in meta[c] else
+                            dict(zip(("srckey", "source", "source_url"),
+                                     _resolve_source(c, meta[c].get("src", "derived"))))))
                  for c in panel.columns if c in meta},
         "ffstrip": strip, "brentcurve": curve, "calendar": cal, "evhist": evhist,
         # how far back the calendar window reaches, so the page can say so

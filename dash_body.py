@@ -36,6 +36,13 @@ BODY = r"""
  <div class="row c2" id="sec-fed"></div>
  <div class="row c2" id="sec-bs"></div>
 
+ <h2 class="sec">Inflation and jobs</h2>
+ <p class="sub">Monthly and weekly releases, drawn one point per release and labelled with the month
+ (or week) they describe, so a figure is never carried forward as if it were current. Year-on-year
+ unless stated. These charts open on five years (two for claims) whatever range is selected above.</p>
+ <div class="row c2" id="sec-infl"></div>
+ <div class="row c2" id="sec-jobs"></div>
+
  <h2 class="sec">Treasury curve and what the yield is made of</h2>
  <div class="row c2" id="sec-rates"></div>
 
