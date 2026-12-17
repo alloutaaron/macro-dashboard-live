@@ -239,3 +239,108 @@ def ecb_fx(start=None):
     for c in out:
         out[c].sort()
     return out
+
+
+# ---------------------------------------------------------------- Germany 2y
+# Bund yield from the Bundesbank's own daily yield curve (Svensson-fitted
+# yield at exactly 2.0 years' residual maturity on listed Federal securities).
+# Keyless, full history in one small CSV. Checked 2026-12-17: the 16 Dec value
+# was there on the morning of the 17th (SGT), so next-day like Treasury.
+BUBA = ("https://api.statistiken.bundesbank.de/rest/data/BBSIS/"
+        "D.I.ZST.ZI.EUR.S1311.B.A604.R{t:02d}XX.R.A.A._Z._Z.A?format=csv&lang=en"
+        "&startPeriod={start}")
+
+
+def bund_yield(tenor=2, start="2015-01-01"):
+    """[(date, yield %)] for the German Federal curve at `tenor` years."""
+    out = []
+    for line in _get(BUBA.format(t=tenor, start=start)).decode("utf-8-sig").splitlines():
+        p = line.split(",")
+        if len(p) < 2 or len(p[0]) != 10 or p[0][4] != "-":
+            continue
+        try:
+            out.append((dt.date.fromisoformat(p[0]), float(p[1])))
+        except ValueError:
+            continue                                # "." = no value that day
+    return out
+
+
+# ---------------------------------------------------------------- UK gilt 2y
+# The Bank of England's fitted nominal spot (zero-coupon) curve, read at 2.0
+# years. Two files: the current month (~0.3 MB, refreshed each business day,
+# checked 2026-12-17 holding 15 Dec) and an archive since 1979 (~39 MB) that
+# only needs pulling when the master holds no history or has a gap before
+# this month. The BoE has no keyless daily 2y series in its database (IADB
+# carries 5y and 10y zero-coupon only), so the curve files are the route.
+BOE_LATEST = ("https://www.bankofengland.co.uk/-/media/boe/files/statistics/"
+              "yield-curves/latest-yield-curve-data.zip")
+BOE_ARCHIVE = ("https://www.bankofengland.co.uk/-/media/boe/files/statistics/"
+               "yield-curves/glcnominalddata.zip")
+
+
+def _boe_sheet(xlsx_bytes, tenor):
+    import pandas as pd
+    d = pd.read_excel(io.BytesIO(xlsx_bytes), sheet_name="4. spot curve", header=None)
+    col = [i for i, v in d.iloc[3].items() if v == tenor][0]
+    rows = d.iloc[5:, [0, col]].dropna()
+    return [(pd.Timestamp(r[0]).date(), float(r[1])) for r in rows.itertuples(index=False)]
+
+
+def gilt_spot(tenor=2, history=False, start="2015-01-01"):
+    """[(date, yield %)] on the BoE nominal spot curve at `tenor` years.
+    history=True also reads the archive (2005 onwards)."""
+    import zipfile
+    first = dt.date.fromisoformat(start)
+    rows = {}
+    if history:
+        z = zipfile.ZipFile(io.BytesIO(_get(BOE_ARCHIVE, timeout=180)))
+        for n in z.namelist():
+            yrs = n.rsplit("_", 1)[-1]
+            if yrs[:4].isdigit() and int(yrs[:4]) < 2005:
+                continue
+            rows.update(_boe_sheet(z.read(n), tenor))
+    z = zipfile.ZipFile(io.BytesIO(_get(BOE_LATEST)))
+    rows.update(_boe_sheet(z.read("GLC Nominal daily data current month.xlsx"), tenor))
+    return sorted((d, v) for d, v in rows.items() if d >= first)
+
+
+# ---------------------------------------------------------------- IMF debt
+# General government gross debt, % of GDP, from the IMF World Economic Outlook
+# through the IMF's keyless SDMX API (checked 2026-12-17: October 2026 edition,
+# history to 2025 and projections to 2031). One definition for every country,
+# which national sources do not give. Years after a country's latest actual are
+# IMF estimates or projections; the page draws them dashed.
+IMF_WEO = ("https://api.imf.org/external/sdmx/2.1/data/IMF.RES,WEO/"
+           "{c}.GGXWDG_NGDP.A?startPeriod={start}")
+DEBT_COUNTRIES = [("USA", "United States"), ("JPN", "Japan"), ("GBR", "United Kingdom"),
+                  ("G163", "Euro area"), ("DEU", "Germany"), ("FRA", "France"),
+                  ("ITA", "Italy"), ("ESP", "Spain"), ("GRC", "Greece"), ("CHN", "China")]
+
+
+def imf_debt(start=2000):
+    """{"edition": date, "countries": {name: {"values": [[year, %], ...],
+    "actual_to": year}}}"""
+    import re
+    codes = "+".join(c for c, _ in DEBT_COUNTRIES)
+    xml = _get(IMF_WEO.format(c=codes, start=start), timeout=90).decode("utf-8")
+    names = dict(DEBT_COUNTRIES)
+    actual = {re.search(r'COUNTRY="(\w+)"', g).group(1): int(re.search(r'LATEST_ACTUAL_ANNUAL_DATA="(\d{4})"', g).group(1))
+              for g in re.findall(r"<Group [^>]*COUNTRY=[^>]*>", xml)
+              if "LATEST_ACTUAL_ANNUAL_DATA" in g}
+    out = {}
+    for attrs, body in re.findall(r"<Series ([^>]*)>(.*?)</Series>", xml, re.S):
+        c = re.search(r'COUNTRY="(\w+)"', attrs).group(1)
+        vals = []
+        for o in re.findall(r"<Obs [^>]*>", body):
+            y = re.search(r'TIME_PERIOD="(\d{4})"', o)
+            v = re.search(r'OBS_VALUE="([-\d.eE]+)"', o)
+            if y and v:
+                vals.append([int(y.group(1)), round(float(v.group(1)), 1)])
+        if c in names and len(vals) >= 10:
+            out[names[c]] = {"values": sorted(vals), "actual_to": actual.get(c)}
+    if len(out) < 5:
+        raise ValueError(f"only {len(out)} economies")
+    ed = re.search(r'PUBLICATION_DATE="(\d{4}-\d{2}-\d{2})', xml)
+    order = [n for _, n in DEBT_COUNTRIES if n in out]
+    return {"edition": ed.group(1) if ed else None,
+            "countries": {n: out[n] for n in order}}

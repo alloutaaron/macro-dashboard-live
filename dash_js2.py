@@ -320,6 +320,89 @@ put('sec-fx',{title:'Precious metals',keys:['GC=F','SI=F','PL=F','PA=F'],rebase:
  ['PHP-ECB','USD/PHP']]
  .forEach(([k,t,raw])=>put('sec-fxlevels',{title:t,keys:[k],raw:raw!==false,h:155}));
 
+// Currencies against 2-year rate differentials, the way Robin Brooks draws
+// them: the gap on the left, the currency on the right, both signed so the
+// lines should move together. Two axes because one is basis points and the
+// other a price.
+const FXR='The 2-year yield is the market’s view of where the central bank takes rates over the next two years, which is the part of the rate outlook a currency trades on. When the line and the currency part ways, either the gap is about to matter or something else (risk, fiscal, intervention) is driving the currency. ';
+const FXSRC=' Yields are next-day from each issuer; the currency is the ECB’s 14:10 Frankfurt fixing.';
+put('sec-fxrates',{title:'EUR/USD and the Germany–US 2-year gap',keys:['DE2Y-DGS2','EUR-ECB'],corr:['DE2Y-DGS2','EUR-ECB'],
+ axis2:['EUR-ECB'],raw:false,unit:'bp',h:245,
+ note:FXR+'German 2-year Bund (the euro area’s benchmark) minus the US 2-year Treasury, in basis points (left); EUR/USD, dollars per euro (right). A less negative gap should lift EUR/USD.'+FXSRC});
+put('sec-fxrates',{title:'GBP/USD and the UK–US 2-year gap',keys:['GB2Y-DGS2','GBP-ECB'],corr:['GB2Y-DGS2','GBP-ECB'],
+ axis2:['GBP-ECB'],raw:false,unit:'bp',h:245,
+ note:FXR+'UK 2-year gilt (Bank of England fitted curve) minus the US 2-year Treasury, in basis points (left); GBP/USD, dollars per pound (right). The BoE curve is published a day or two after the date it describes.'+FXSRC});
+put('sec-fxrates',{title:'USD/JPY and the US–Japan 2-year gap',keys:['DGS2-JGB2Y','JPY-ECB'],corr:['DGS2-JGB2Y','JPY-ECB'],
+ axis2:['JPY-ECB'],raw:true,unit:'bp',h:245,
+ note:FXR+'US 2-year Treasury minus the 2-year JGB, in basis points (left); USD/JPY, yen per dollar (right). Signed the other way from the two charts beside it because the market quotes the yen per dollar: a wider gap should lift USD/JPY, a weaker yen.'+FXSRC});
+
+// Government debt, % of GDP, IMF World Economic Outlook. Annual, so it does
+// not ride on the daily panel: P.debt holds it. Years after each country's
+// latest actual are IMF estimates and projections, drawn dashed.
+(function(){
+  const host=document.getElementById('sec-debt'); const D=P.debt;
+  if(!host||!D||!D.countries)return;
+  const names=Object.keys(D.countries); if(!names.length)return;
+  const HIDE={'Spain':1,'Greece':1};          // on the legend, off by default: 10 lines is too many
+  const off={}; names.forEach(n=>{if(HIDE[n])off[n]=true;});
+  const col={}; names.forEach((n,i)=>col[n]=CC[i%CC.length]);
+  col['China']='#2B2F36';                     // CC's last colour is a brown too close to Japan's and Germany's
+  let y0=Infinity,y1=-Infinity;
+  names.forEach(n=>D.countries[n].values.forEach(p=>{y0=Math.min(y0,p[0]);y1=Math.max(y1,p[0]);}));
+  const acts=names.map(n=>D.countries[n].actual_to).filter(Boolean);
+  const proj=acts.length?Math.max.apply(null,acts):null;
+  const c=document.createElement('div'); c.className='card';
+  c.innerHTML='<div class="chead"><h3>Government debt, % of GDP</h3><p>General government gross debt '+
+    '(central, state and local government and social security together), one IMF definition for every '+
+    'economy, '+y0+' to '+y1+'. Solid is reported; dashed is the IMF’s estimate or projection, from the '+
+    'year after each country’s latest reported figure. Annual, revised in each April and October '+
+    'edition'+(D.edition?' (this is '+D.edition+')':'')+'. Germany stands in for the euro’s core, Italy, '+
+    'France, Spain and Greece for its periphery; click a name to show or hide it.</p></div>';
+  const body=document.createElement('div'); body.className='cbody';
+  const W=900,H=300,L=48,T=12,B=24,R=16;
+  const svg=el('svg',{viewBox:'0 0 '+W+' '+H}); body.appendChild(svg); c.appendChild(body);
+  const lg=document.createElement('div'); lg.className='legend'; c.appendChild(lg);
+  const sc=document.createElement('div'); sc.className='srcline';
+  sc.innerHTML='Source: <a href="https://www.imf.org/en/Publications/WEO" target="_blank" rel="noopener">IMF World Economic Outlook</a>';
+  c.appendChild(sc); host.appendChild(c);
+  const X=y=>L+(y-y0)/Math.max(1,y1-y0)*(W-L-R);
+  function draw(){
+    while(svg.firstChild)svg.removeChild(svg.firstChild);
+    const on=names.filter(n=>!off[n]);
+    let lo=Infinity,hi=-Infinity;
+    on.forEach(n=>D.countries[n].values.forEach(p=>{lo=Math.min(lo,p[1]);hi=Math.max(hi,p[1]);}));
+    if(!isFinite(lo)){lo=0;hi=100;}
+    const pad=(hi-lo)*.06||5; lo=Math.max(0,lo-pad); hi+=pad;
+    const Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
+    const nt=niceTicks(lo,hi,6);
+    nt.ticks.forEach(v=>{const y=Y(v);
+      svg.appendChild(el('line',{x1:L,y1:y,x2:W-R,y2:y,class:'gl'}));
+      const t=el('text',{x:L-6,y:y+3.5,'text-anchor':'end',class:'ax'}); t.textContent=v.toFixed(nt.dec)+'%';
+      svg.appendChild(t);});
+    for(let y=y0;y<=y1;y++){ if((y-y0)%5&&y!==y1)continue;
+      const t=el('text',{x:X(y),y:H-7,'text-anchor':'middle',class:'ax'}); t.textContent=y; svg.appendChild(t);}
+    if(proj&&proj<y1){const x=X(proj+.5);
+      svg.appendChild(el('rect',{x,y:T,width:W-R-x,height:H-T-B,fill:'#8B95A3',opacity:.07}));
+      const t=el('text',{x:x+6,y:T+11,class:'ax'}); t.textContent='IMF projections'; svg.appendChild(t);}
+    on.forEach(n=>{const C=D.countries[n], a=C.actual_to||y1;
+      let ds='',dp='';
+      C.values.forEach((p,j)=>{const xy=X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1);
+        if(p[0]<=a) ds+=(ds?'L':'M')+xy+' ';
+        if(p[0]>=a) dp+=(dp?'L':'M')+xy+' ';});
+      if(ds)svg.appendChild(el('path',{d:ds,class:'ln',stroke:col[n],'stroke-width':1.8}));
+      if(dp)svg.appendChild(el('path',{d:dp,class:'ln',stroke:col[n],'stroke-width':1.5,'stroke-dasharray':'4 3'}));});
+    lg.innerHTML='';
+    names.forEach(n=>{const C=D.countries[n], a=C.actual_to;
+      const pt=C.values.filter(p=>p[0]===a)[0]||C.values[C.values.length-1];
+      const b=document.createElement('button'); b.className='lg'; b.type='button';
+      b.setAttribute('aria-pressed',off[n]?'false':'true');
+      b.innerHTML='<i style="background:'+col[n]+'"></i>'+n+' <b>'+pt[1].toFixed(0)+'%</b> <em>'+pt[0]+'</em>';
+      b.title='Latest reported year. Click to hide or show.';
+      b.addEventListener('click',()=>{off[n]=!off[n];draw();}); lg.appendChild(b);});
+  }
+  draw();
+})();
+
 // ---------------------------------------------------------------- crude
 put('sec-crude',{title:'Brent and WTI front futures',keys:['BZ=F','CL=F'],unit:'$/bbl',h:225,
  note:'The two liquid benchmarks on one axis. This is what news pages mean by “oil price”.'});

@@ -448,5 +448,18 @@ function draw(st){
       '<i style="background:'+XC.dn+';border-radius:50%;width:9px;height:9px;margin-left:8px"></i>Death cross';
     k.title='Where the 50-day average crosses above (golden) or below (death) the 200-day.';
     st.lg.appendChild(k);}
+  // spec.corr=[a,b]: correlation of the two lines' levels over the range on
+  // screen (days where both have a value), recomputed whenever the range changes.
+  if(spec.corr){const A=sets.find(s=>s.k===spec.corr[0]), Bs=sets.find(s=>s.k===spec.corr[1]);
+    let n=0,sx=0,sy=0,sxx=0,syy=0,sxy=0;
+    if(A&&Bs)A.v.forEach((x,i)=>{const y=Bs.v[i]; if(x==null||y==null||!isFinite(x)||!isFinite(y))return;
+      n++;sx+=x;sy+=y;sxx+=x*x;syy+=y*y;sxy+=x*y;});
+    const den=Math.sqrt((n*sxx-sx*sx)*(n*syy-sy*sy)), r=n>=20&&den>0?(n*sxy-sx*sy)/den:null;
+    const k=document.createElement('span'); k.className='lg';
+    k.innerHTML='Correlation over this range <b>'+(r==null?'–':(r>0?'+':'')+r.toFixed(2))+'</b>';
+    k.title='How closely the two lines have moved together over the dates shown: +1 in lockstep, 0 unrelated, '+
+      '\u22121 opposite. Changes with the range buttons. Two trending lines can score high by coincidence, '+
+      'so read it with the picture, not instead of it.';
+    st.lg.appendChild(k);}
 }
 """

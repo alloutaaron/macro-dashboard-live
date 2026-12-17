@@ -51,6 +51,9 @@ BODY = r"""
  <h2 class="sec">Credit and funding</h2>
  <div class="row c3" id="sec-credit"></div>
 
+ <h2 class="sec">Government debt</h2>
+ <div class="row" id="sec-debt"></div>
+
  <h2 class="sec">Asia rates</h2>
  <p class="sub" style="margin:0">Curve slope for 10 Asian economies from AsianBondsOnline (ADB),
  Bloomberg-sourced. Checked against FRED on ADB's US series in 2026: mean difference 0.8bp across
@@ -65,6 +68,7 @@ BODY = r"""
  point is the previous day's; moves during the US session show up in the next day's rate. USD/CNH is the CME
  future, the one exception.</p>
  <div class="row c2" id="sec-fx"></div>
+ <div class="row c3" id="sec-fxrates"></div>
  <div class="row c4" id="sec-fxlevels"></div>
 
  <h2 class="sec">Crude</h2>

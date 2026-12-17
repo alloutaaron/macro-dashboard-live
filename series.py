@@ -32,6 +32,15 @@ SOURCES = {
  "ecb":   ("European Central Bank, euro reference rates",
            "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
            "Daily snapshot at ~14:10 Frankfurt (21:10 SGT), published ~16:00 CET; converted to per USD."),
+ "buba":  ("Deutsche Bundesbank",
+           "https://www.bundesbank.de/en/statistics/money-and-capital-markets/interest-rates-and-yields/term-structure-of-interest-rates-615042",
+           "Daily yield curve on listed Federal securities (Svensson fit), next-day."),
+ "boe":   ("Bank of England",
+           "https://www.bankofengland.co.uk/statistics/yield-curves",
+           "Fitted nominal gilt spot curve, daily, published the next business day or two."),
+ "imf":   ("IMF World Economic Outlook",
+           "https://www.imf.org/en/Publications/WEO",
+           "General government gross debt, % of GDP, annual; twice-yearly editions with projections."),
  "adb":   ("AsianBondsOnline (Asian Development Bank)",
            "https://asianbondsonline.adb.org/",
            "Asia local-currency benchmark yield spreads, previous trading day's bid."),
@@ -174,6 +183,18 @@ SERIES = [
  # CME USD/CNH future via Yahoo: the one non-ECB FX line (the ECB has no CNH).
  ("Asia FX","yf","CNH=F","CNH offshore","per USD",True),
 
+ # ---------- Currencies against 2-year rate differentials (added 2026-12-17)
+ # The 2-year yield is the market's read of where the central bank takes rates
+ # over the next two years, which is what moves a currency; Robin Brooks plots
+ # it this way. Each leg comes from its issuer: Germany stands in for the euro
+ # (the Bund is the euro area's benchmark), UK from the BoE's fitted spot curve.
+ # EUR and GBP are stored per USD like the Asia block and drawn as EUR/USD and
+ # GBP/USD (raw:false inverts them on the page).
+ ("FX vs rates","buba","DE2Y","Germany 2y","%",False),
+ ("FX vs rates","boe","GB2Y","UK 2y","%",False),
+ ("FX vs rates","ecb","EUR-ECB","EUR/USD","per USD",True),
+ ("FX vs rates","ecb","GBP-ECB","GBP/USD","per USD",True),
+
  # ---------- Crude
  # The EIA spot assessments (DCOILBRENTEU, DCOILWTICO) were removed 2026-09-09:
  # published T+2 to T+4, so they can never satisfy a one-day freshness rule, and
@@ -314,6 +335,12 @@ SERIES = [
 # Spreads computed after the pull. None of these is downloadable as one series.
 # (group, key, label, unit, a, b, mode)  mode: "diff" | "bp" | "pct"
 DERIVED = [
+ # Rate differentials, signed so that up = the currency on the chart's other
+ # axis should be rising: Germany/UK minus US against EUR/USD and GBP/USD, and
+ # US minus Japan against USD/JPY.
+ ("FX vs rates","DE2Y-DGS2","Germany minus US 2y","bp","DE2Y","DGS2","bp"),
+ ("FX vs rates","GB2Y-DGS2","UK minus US 2y","bp","GB2Y","DGS2","bp"),
+ ("FX vs rates","DGS2-JGB2Y","US minus Japan 2y","bp","DGS2","JGB2Y","bp"),
  ("Corridor","SOFR-EFFR","SOFR minus EFFR","bp","SOFR","EFFR","bp"),
  ("Corridor","SOFR-IORB","SOFR minus IORB","bp","SOFR","IORB","bp"),
  # 2s30s is the spread the curve commentary leads with; 2s10s alone cannot

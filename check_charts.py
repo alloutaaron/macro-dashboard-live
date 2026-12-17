@@ -213,7 +213,7 @@ if(rows.length){
 
 console.log('');
 console.log('EVERY CHART: does it actually draw any data?');
-var SECS=['sec-fed','sec-bs','sec-infl','sec-jobs','sec-rates','sec-rates-ma','sec-credit',
+var SECS=['sec-fed','sec-bs','sec-infl','sec-jobs','sec-rates','sec-rates-ma','sec-credit','sec-debt','sec-fxrates',
           'sec-asiarates','sec-fx','sec-fxlevels',
           'sec-crude','sec-crude2','sec-products','sec-metals-norm','sec-metals-ind',
           'sec-useq','sec-useq-ma','sec-lead','sec-asiaeq','sec-asiaeq-ind','sec-ai-names','sec-ai'];

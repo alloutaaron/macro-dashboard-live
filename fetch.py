@@ -98,7 +98,7 @@ def main():
         yc.columns = every
 
     for group, src, sid, label, unit, inv in SERIES:
-        if src in ("mof", "ecb"):
+        if src in ("mof", "ecb", "buba", "boe"):
             continue          # filled in below, straight from the issuer / ECB
         try:
             s = fred(sid) if src == "fred" else yc[sid].dropna()
@@ -183,6 +183,31 @@ def main():
         print(f"  Japan MOF: {len(jgb)} tenors to {newest}")
     except Exception as e:
         print(f"  Japan MOF failed: {type(e).__name__}")
+
+    # ---- Germany and UK 2-year yields, from the Bundesbank and the BoE
+    try:
+        de = sources.bund_yield(2)
+        if len(de) < 50:
+            raise ValueError(f"{len(de)} pts")
+        ok["DE2Y"] = pd.Series({pd.Timestamp(d): v for d, v in de}).sort_index()
+        print(f"  Bundesbank 2y: to {de[-1][0]}")
+    except Exception as e:
+        failed.append(("DE2Y", "Germany 2y", type(e).__name__))
+        print(f"  Bundesbank 2y failed: {type(e).__name__}")
+    try:
+        # The BoE archive is ~39 MB, so it is read only when the master has no
+        # UK history, on the weekly full pull, or when the master stops before
+        # this month (the current-month file would leave a hole).
+        old = M.col("GB2Y")
+        month1 = pd.Timestamp(dt.date.today().replace(day=1))
+        hist = full or old is None or not len(old) or old.index[-1] < month1 - pd.Timedelta(days=5)
+        gb = sources.gilt_spot(2, history=hist)
+        new = pd.Series({pd.Timestamp(d): v for d, v in gb}).sort_index()
+        ok["GB2Y"] = new if hist else store.prefer_new(old, new)
+        print(f"  BoE gilt 2y: to {gb[-1][0]}{' (with archive)' if hist else ''}")
+    except Exception as e:
+        failed.append(("GB2Y", "UK 2y", type(e).__name__))
+        print(f"  BoE gilt 2y failed: {type(e).__name__}")
 
     # ---- FX the dashboard takes from the ECB reference rate instead of Yahoo
     ecb_ids = {s[2]: s[2].split("-")[0] for s in SERIES if s[1] == "ecb"}
@@ -623,6 +648,18 @@ def main():
         except Exception as e:
             print(f"  ADB {code} failed: {type(e).__name__}")
 
+    # ---- Government debt, % of GDP, from the IMF World Economic Outlook.
+    # Annual, so it lives outside the daily panel; a failed pull keeps the
+    # last good copy.
+    debt_cache = DATA / "imf_debt.json"
+    try:
+        debt = sources.imf_debt()
+        debt_cache.write_text(json.dumps(debt))
+        print(f"  IMF debt: {len(debt['countries'])} economies, edition {debt['edition']}")
+    except Exception as e:
+        debt = json.loads(debt_cache.read_text()) if debt_cache.exists() else {}
+        print(f"  IMF debt failed ({type(e).__name__}){', kept last copy' if debt else ''}")
+
     # ---- CFTC positioning (weekly, Tuesday snapshot released Friday)
     cftc = {}
     for contract, label in CFTC_CONTRACTS:
@@ -678,7 +715,7 @@ def main():
         # how far back the calendar window reaches, so the page can say so
         # instead of repeating the number as a literal
         "cal_back": CAL_BACK,
-        "adb": adb, "cftc": cftc,
+        "adb": adb, "cftc": cftc, "debt": debt,
         "refreshed": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         # `refreshed` is LOCAL wall-clock, for a human to read. Anything that
         # compares the pull moment against an event timestamp needs an absolute
