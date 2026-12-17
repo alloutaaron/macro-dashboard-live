@@ -52,6 +52,8 @@ function lbl(iso,span){const[y,m,d]=iso.split('-');
 // to the Monday after it, so step back two days to name the week.
 function per(iso,freq){const t=new Date(iso+'T00:00:00Z');
   if(freq==='W'){t.setUTCDate(t.getUTCDate()-2); return 'w/e '+t.getUTCDate()+' '+MON[t.getUTCMonth()];}
+  // a weekly release dated on the day it describes (Freddie Mac's Thursday survey)
+  if(freq==='WD') return t.getUTCDate()+' '+MON[t.getUTCMonth()];
   return MON[t.getUTCMonth()]+'-'+String(t.getUTCFullYear()).slice(2);}
 function vals(k,raw){const a=S[k];if(!a)return null;const inv=!raw&&M[k]&&M[k].invert;
   return a.map(v=>v==null?null:(inv?1/v:v));}
@@ -64,6 +66,8 @@ function fmt(v,u,d){ if(v==null||!isFinite(v))return '–';
   if(u==='k') return (d!=null?v.toFixed(d):v.toFixed(0))+'k';
   if(u==='pp'&&d==null) return v.toFixed(2);
   if(u==='mn') return (d!=null?v.toFixed(d):v.toFixed(2))+'mn';
+  // spreads of 100bp and more are quoted in whole basis points ("241", not "241.0")
+  if(u==='bp'&&d==null&&Math.abs(v)>=100) return v.toFixed(0);
   if(d!=null) return v.toFixed(d);
   const a=Math.abs(v);
   if(a>=10000)return v.toLocaleString(undefined,{maximumFractionDigits:0});
@@ -159,7 +163,7 @@ function makeChart(host,spec){
   sc.innerHTML=sourceLine(spec); c.appendChild(sc);
   host.appendChild(c);
   const st={spec,svg,lg,card:c,W,H,off:{},view:null,yman:null,geom:null,
-            cols:chartCols(spec.keys.filter(k=>S[k]))};
+            cols:Object.assign(chartCols(spec.keys.filter(k=>S[k])),spec.cols||{})};
   resetView(st); attach(st); draw(st); charts.push(st); return st;
 }
 
@@ -256,7 +260,14 @@ function attach(st){
 
 function draw(st){
   const spec=st.spec, svg=st.svg, W=st.W, H=st.H;
-  let {a,b}=st.view; a=Math.max(0,Math.min(a,N-2)); b=Math.min(N-1,Math.max(b,a+1));
+  let {a,b}=st.view;
+  // Never draw empty years before a chart's data begins (ICE spreads start Dec
+  // 2023, XMAG Oct 2024). spec.from starts every line at one key's first point,
+  // so a rebased chart compares like with like (Anthropic listed 19 Nov 2026).
+  const first=k=>S[k]?S[k].findIndex(x=>x!=null):-1;
+  const f0=spec.from?first(spec.from):Math.min.apply(null,spec.keys.map(first).filter(i=>i>=0));
+  if(isFinite(f0)&&f0>a)a=f0;
+  a=Math.max(0,Math.min(a,N-2)); b=Math.min(N-1,Math.max(b,a+1));
   st.view={a,b};
   const span=b-a+1, dates=DATES.slice(a,b+1);
   while(svg.firstChild)svg.removeChild(svg.firstChild);
@@ -276,7 +287,7 @@ function draw(st){
     return {k,v,c:st.cols[k]||CC[i%CC.length],on:!st.off[k],
             label:m.label||k,unit:m.unit||'',sp:!!m.sparse,freq:m.freq||'M',
             // longest gap a line may bridge: a missing release breaks it
-            gap:m.freq==='W'?12:47};
+            gap:(m.freq||'').charAt(0)==='W'?12:47};
   });
   if(!sets.length){st.geom=null;
     const t=el('text',{x:W/2,y:H/2,'text-anchor':'middle',class:'ax'});
@@ -382,6 +393,19 @@ function draw(st){
       style:'stroke-width:'+w+'px'+(lead&&s.k!==lead?';opacity:.85':'')}));
   });
 
+  // Where the first of spec.cross crosses the second (50- over 200-day average):
+  // green dot when it moves above (a golden cross), red when below (a death
+  // cross). Read from the full series so a cross on the first day in view counts.
+  const XC={up:'#137A46',dn:'#B3261E'};
+  if(spec.cross&&!st.off[spec.cross[0]]&&!st.off[spec.cross[1]]){
+    const f=S[spec.cross[0]], s2=S[spec.cross[1]];
+    if(f&&s2){let prev=0;
+      for(let i=Math.max(0,a-300);i<=b;i++){const x=f[i],y=s2[i]; if(x==null||y==null)continue;
+        const sg=Math.sign(x-y); if(!sg)continue;
+        if(prev&&sg!==prev&&i>=a)svg.appendChild(el('circle',{cx:X(i-a).toFixed(1),cy:Y(x).toFixed(1),
+          r:(4.6*fs).toFixed(1),fill:sg>0?XC.up:XC.dn,stroke:'#fff','stroke-width':1.5}));
+        prev=sg;}}}
+
   // Latest value of each line in a tag at the right edge, in the line's colour,
   // as on a terminal chart; tags are nudged apart so close values stay legible.
   const TH=14*fs, tags=[];
@@ -419,5 +443,10 @@ function draw(st){
     btn.addEventListener('click',()=>{st.off[s.k]=!st.off[s.k];draw(st);});
     st.lg.appendChild(btn);
   });
+  if(spec.cross){const k=document.createElement('span'); k.className='lg';
+    k.innerHTML='<i style="background:'+XC.up+';border-radius:50%;width:9px;height:9px"></i>Golden cross '+
+      '<i style="background:'+XC.dn+';border-radius:50%;width:9px;height:9px;margin-left:8px"></i>Death cross';
+    k.title='Where the 50-day average crosses above (golden) or below (death) the 200-day.';
+    st.lg.appendChild(k);}
 }
 """

@@ -213,9 +213,10 @@ if(rows.length){
 
 console.log('');
 console.log('EVERY CHART: does it actually draw any data?');
-var SECS=['sec-fed','sec-bs','sec-infl','sec-jobs','sec-rates','sec-asiarates','sec-fx','sec-fxlevels',
+var SECS=['sec-fed','sec-bs','sec-infl','sec-jobs','sec-rates','sec-rates-ma','sec-credit',
+          'sec-asiarates','sec-fx','sec-fxlevels',
           'sec-crude','sec-crude2','sec-products','sec-metals-norm','sec-metals-ind',
-          'sec-asiaeq','sec-asiaeq-ind','sec-ai'];
+          'sec-useq','sec-useq-ma','sec-lead','sec-asiaeq','sec-asiaeq-ind','sec-ai-names','sec-ai'];
 var emptyCharts=[];
 SECS.forEach(function(sid){
   var host=byId[sid]; if(!host){console.log('  MISSING SECTION '+sid);return;}

@@ -28,7 +28,7 @@ SLOW = {"Corridor", "Balance sheet", "Inflation", "Activity", "Labour"}
 # Series that are slow but sit in a fast GROUP. GASREGW is FRED's weekly retail
 # gasoline price filed under Products alongside daily futures, so it repeats for
 # four sessions between prints and was failing the run every morning.
-SLOW_SERIES = {"GASREGW"}
+SLOW_SERIES = {"GASREGW", "MORT-10Y"}   # MORT-10Y: Freddie Mac weekly survey
 # A daily market series repeating this many sessions is drawing a flat line.
 LIMIT = 3
 

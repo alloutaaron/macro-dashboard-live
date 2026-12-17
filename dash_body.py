@@ -12,6 +12,7 @@ BODY = r"""
   <button class="t" data-r="30">1M</button>
   <button class="t" data-r="90">3M</button>
   <button class="t" data-r="180">6M</button>
+  <button class="t" data-r="ytd">YTD</button>
   <button class="t" data-r="365" aria-pressed="true">1Y</button>
   <button class="t" data-r="1825">5Y</button>
   <button class="t" data-r="0">ALL</button>
@@ -45,6 +46,10 @@ BODY = r"""
 
  <h2 class="sec">Treasury curve and what the yield is made of</h2>
  <div class="row c2" id="sec-rates"></div>
+ <div class="row c2" id="sec-rates-ma"></div>
+
+ <h2 class="sec">Credit and funding</h2>
+ <div class="row c3" id="sec-credit"></div>
 
  <h2 class="sec">Asia rates</h2>
  <p class="sub" style="margin:0">Curve slope for 10 Asian economies from AsianBondsOnline (ADB),
@@ -73,12 +78,18 @@ BODY = r"""
  <div class="row c2" id="sec-metals-norm"></div>
  <div class="row c3" id="sec-metals-ind"></div>
 
+ <h2 class="sec">US equities</h2>
+ <div class="row" id="sec-useq"></div>
+ <div class="row c3" id="sec-useq-ma"></div>
+ <div class="row c2" id="sec-lead"></div>
+
  <h2 class="sec">Asia equities</h2>
  <div class="row c2" id="sec-asiaeq"></div>
  <div class="row c4" id="sec-asiaeq-ind"></div>
 
  <h2 class="sec">The AI complex</h2>
- <div class="row c2" id="sec-ai"></div>
+ <div class="row c3" id="sec-ai-names"></div>
+ <div class="row c3" id="sec-ai"></div>
 
  <h2 class="sec">Economic calendar</h2>
  <div class="card">

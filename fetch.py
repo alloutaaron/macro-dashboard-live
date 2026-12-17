@@ -13,14 +13,15 @@ That is done below — do not remove it.
 """
 import json, csv, io, ssl, sys, time, urllib.request, urllib.parse, datetime as dt, warnings
 from pathlib import Path
-import certifi, pandas as pd
+import certifi, numpy as np, pandas as pd
 
 warnings.filterwarnings("ignore")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from series import (SERIES, DERIVED, RETIRED, source_of, FF_MONTHS, BRENT_MONTHS,  # noqa: E402
                     ADB_BASE, ADB_ECONOMIES, ADB_NAMES, ADB_INDICATORS,
                     CFTC_URL, CFTC_CONTRACTS,
-                    TV_CAL, TV_COUNTRIES, TV_NAMES, TV_UA, CAL_BACK)
+                    TV_CAL, TV_COUNTRIES, TV_NAMES, TV_UA, CAL_BACK,
+                    MA_KEYS, CYCLICALS, DEFENSIVES, MIN_PTS)
 import store  # noqa: E402
 import macro  # noqa: E402
 
@@ -105,7 +106,7 @@ def main():
                 if not len(s):
                     raise ValueError("no new points")   # dropped from the batch: retry alone
                 s = store.prefer_new(M.col(sid), s)
-            if len(s) < 50:
+            if len(s) < MIN_PTS.get(sid, 50):
                 raise ValueError(f"{len(s)} pts")
             s.to_csv(DATA / f"{sid.replace('/','-').replace('^','_')}.csv", header=["value"])
             ok[sid] = s
@@ -126,7 +127,7 @@ def main():
                     s2.index = s2.index.tz_localize(None)
                     if sid in known:
                         s2 = store.prefer_new(M.col(sid), s2)
-                    if len(s2) >= 50:
+                    if len(s2) >= MIN_PTS.get(sid, 50):
                         ok[sid] = s2
                         recovered = True
                         print(f"  retry OK {sid:<14}{label}")
@@ -137,7 +138,7 @@ def main():
                 if cache.exists():
                     try:
                         c = pd.read_csv(cache, index_col=0, parse_dates=True)["value"].dropna()
-                        if len(c) >= 50:
+                        if len(c) >= MIN_PTS.get(sid, 50):
                             ok[sid] = c
                             recovered = True
                             print(f"  cached   {sid:<14}{label} (source failed this run)")
@@ -407,6 +408,68 @@ def main():
         last_real["CRACK-321"] = _derived_last("RB=F", "HO=F", "BZ=F")
         meta["CRACK-321"] = {"group": "Products", "label": "3-2-1 crack (vs Brent)",
                              "unit": "$/bbl", "invert": False, "src": "derived"}
+
+    # 50- and 200-day moving averages, computed on each series' own trading days
+    # (ok[], before the panel's holiday forward-fill, which would count a
+    # closed-market day as a session), then placed on the panel's calendar and
+    # bridged over holidays like any daily line. The page finds the crosses.
+    for k in MA_KEYS:
+        if k not in ok or k not in panel.columns:
+            continue
+        s = ok[k].dropna()
+        s.index = pd.DatetimeIndex(s.index).tz_localize(None) if getattr(s.index, "tz", None) else s.index
+        for n in (50, 200):
+            key = f"{k}-MA{n}"
+            panel[key] = s.rolling(n).mean().reindex(panel.index).ffill(limit=5)
+            derived_legs[key] = (k, k)
+            last_real[key] = last_real.get(k)
+            meta[key] = {"group": meta[k]["group"], "label": f"{n}-day average",
+                         "unit": meta[k]["unit"], "invert": False, "src": "derived"}
+
+    # Cyclicals vs defensives: each side the geometric mean of its sector ETFs,
+    # rebased to their common first day, one divided by the other.
+    legs = CYCLICALS + DEFENSIVES
+    if set(legs) <= set(panel.columns):
+        r = panel[legs].dropna()
+        if len(r):
+            side = lambda cols: np.exp(np.log(r[cols] / r[cols].iloc[0]).mean(axis=1))
+            panel["CYC-DEF"] = (side(CYCLICALS) / side(DEFENSIVES) * 100).reindex(panel.index)
+            derived_legs["CYC-DEF"] = tuple(legs)
+            last_real["CYC-DEF"] = _derived_last(*legs)
+            meta["CYC-DEF"] = {"group": "Equity leadership", "label": "Cyclicals ÷ Defensives",
+                               "unit": "idx", "invert": False, "src": "derived"}
+
+    # Credit spreads in basis points for the charts. The % originals stay as they
+    # are: the overnight note reads BAMLH0A0HYM2 in %.
+    for k, label in (("BAMLC0A0CM", "US IG"), ("BAMLC0A4CBBB", "BBB"),
+                     ("BAMLH0A1HYBB", "BB"), ("BAMLH0A0HYM2", "US HY"),
+                     ("BAMLH0A3HYC", "CCC & lower")):
+        if k in panel.columns:
+            panel[k + "-BP"] = panel[k] * 100
+            derived_legs[k + "-BP"] = (k, k)
+            last_real[k + "-BP"] = last_real.get(k)
+            meta[k + "-BP"] = {"group": "Credit", "label": label, "unit": "bp",
+                               "invert": False, "src": "derived"}
+
+    # 30-year mortgage rate minus the 10-year Treasury, in bp. Freddie Mac's rate
+    # is a weekly survey (Thursdays), so the spread sits only on release days and
+    # is never forward-filled: the page draws it as weekly dots joined by a line.
+    try:
+        mort = fred("MORTGAGE30US")
+        mort = mort[mort.index >= START]
+        mort.index = pd.DatetimeIndex([d if d.weekday() < 5 else d + pd.offsets.BDay(1)
+                                       for d in mort.index])
+        if "DGS10" in panel.columns and len(mort):
+            spread = (mort - panel["DGS10"].reindex(mort.index)) * 100
+            panel["MORT-10Y"] = spread.dropna().reindex(panel.index)
+            meta["MORTGAGE30US"] = {"src": "fred"}        # so the source resolves
+            derived_legs["MORT-10Y"] = ("MORTGAGE30US", "DGS10")
+            last_real["MORT-10Y"] = str(mort.index[-1])[:10]
+            meta["MORT-10Y"] = {"group": "Credit", "label": "30y mortgage minus 10y Treasury",
+                                "unit": "bp", "invert": False, "src": "derived",
+                                "sparse": True, "freq": "WD"}
+    except Exception as e:
+        print(f"  FAIL MORTGAGE30US  mortgage spread ({type(e).__name__})")
 
     panel = panel.dropna(axis=1, how="all")
 

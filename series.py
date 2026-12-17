@@ -232,6 +232,29 @@ SERIES = [
  ("Sectors","yf","XLRE","Real estate","$",False),
  ("Sectors","yf","XLC","Communication services","$",False),
 
+ # ---------- US equity indices, each on its own chart with its 50- and 200-day
+ # averages (fetch.py), plus one rebased comparison. ^GSPC sits in Precious & risk.
+ # Checked on Yahoo 2026-12-16: ^NDX from 1985, ^DJI from 1992.
+ ("US equities","yf","^NDX","Nasdaq 100","idx",False),
+ ("US equities","yf","^DJI","Dow Jones Industrial","idx",False),
+
+ # ---------- What is leading the market. ETFs, compared as ratios in DERIVED.
+ # MAGS is Roundhill's Magnificent Seven ETF (from Apr 2023); XMAG is Defiance's
+ # Large Cap ex-Mag 7 (the 500 largest US stocks minus the seven, from Oct 2024),
+ # the closest free match to "S&P 493". Names checked on Yahoo 2026-12-16.
+ ("Equity leadership","yf","MAGS","Magnificent 7 (MAGS)","$",False),
+ ("Equity leadership","yf","XMAG","S&P ex-Mag 7 (XMAG)","$",False),
+ ("Equity leadership","yf","XOP","Oil & gas producers (XOP)","$",False),
+ ("Equity leadership","yf","^BKX","KBW Bank Index","idx",False),
+ ("Equity leadership","yf","KRE","Regional banks (KRE)","$",False),
+
+ # ---------- Single names. An exception to "ETFs, not single stocks": these are
+ # watched as names (Aaron, 2026-12-16), not as a sector rotation. ANT listed
+ # 19 Nov 2026, so it is exempt from the 50-point minimum (MIN_PTS below).
+ ("Single names","yf","ANT","Anthropic (ANT)","$",False),
+ ("Single names","yf","NVDA","Nvidia","$",False),
+ ("Single names","yf","ORCL","Oracle","$",False),
+
  # ---------- Asia equities
  ("Asia equities","yf","^KS11","KOSPI","idx",False),
  ("Asia equities","yf","^TWII","TAIEX","idx",False),
@@ -273,6 +296,17 @@ SERIES = [
  # ---------- Credit
  ("Balance sheet","fred","GDP","Nominal GDP","$bn",False),
  ("Credit","fred","BAMLH0A0HYM2","US HY OAS","%",False),
+ # The rest of the ICE BofA spread ladder. ICE lets FRED publish only a rolling
+ # three years (all start 2023-12-18 as of 2026-12-16); the master keeps what it
+ # has seen, so history grows from here. Kept in % like HY OAS, which the
+ # overnight note reads; fetch.py adds -BP copies in basis points for the charts.
+ ("Credit","fred","BAMLC0A0CM","US IG OAS","%",False),
+ ("Credit","fred","BAMLC0A4CBBB","US BBB OAS","%",False),
+ ("Credit","fred","BAMLH0A1HYBB","US BB OAS","%",False),
+ ("Credit","fred","BAMLH0A3HYC","US CCC & lower OAS","%",False),
+ # Short-term funding: 3m AA financial commercial paper against the 3m bill.
+ ("Credit","fred","DCPF3M","3m AA financial CP","%",False),
+ ("Credit","fred","DTB3","3m T-bill (secondary market)","%",False),
  ("Credit","yf","EMB","EM USD sovereign","$",False),
  ("Credit","yf","EMLC","EM local-ccy debt","$",False),
 ]
@@ -290,6 +324,20 @@ DERIVED = [
  # It has been the dominant equity fact since mid-September and was not
  # chartable before, because it only exists as a relationship.
  ("Equity breadth","QQQ-RSP","Nasdaq 100 vs equal-weight S&P (rebased)","idx","QQQ","RSP","ratio"),
+ # One line per question: rising = the first leg is beating the second.
+ ("Equity leadership","MAGS-XMAG","Mag 7 ÷ S&P ex-Mag 7","idx","MAGS","XMAG","ratio"),
+ ("Equity leadership","XLE-SPX","Energy (XLE) ÷ S&P 500","idx","XLE","^GSPC","ratio"),
+ ("Equity leadership","XOP-SPX","Oil & gas producers (XOP) ÷ S&P 500","idx","XOP","^GSPC","ratio"),
+ ("Equity leadership","BKX-SPX","KBW Banks ÷ S&P 500","idx","^BKX","^GSPC","ratio"),
+ ("Equity leadership","KRE-SPX","Regional banks (KRE) ÷ S&P 500","idx","KRE","^GSPC","ratio"),
+ ("AI complex","AIQ-RSP","AI ETF ÷ equal-weight S&P","idx","AIQ","RSP","ratio"),
+ ("AI complex","SMH-QQQ","Semis ÷ Nasdaq 100","idx","SMH","QQQ","ratio"),
+ ("AI complex","XSD-SMH","Equal-weight ÷ cap-weight semis","idx","XSD","SMH","ratio"),
+ ("AI complex","IGV-SMH","Software ÷ semis","idx","IGV","SMH","ratio"),
+ ("AI complex","DTCR-QQQ","Datacentre infra ÷ Nasdaq 100","idx","DTCR","QQQ","ratio"),
+ ("AI complex","GRID-SPX","Grid ÷ S&P 500","idx","GRID","^GSPC","ratio"),
+ ("AI complex","NLR-XLU","Nuclear ÷ utilities","idx","NLR","XLU","ratio"),
+ ("Credit","CP-BILL","3m CP minus 3m T-bill","bp","DCPF3M","DTB3","bp"),
  ("Curve","DGS30-DGS2","2s30s","%","DGS30","DGS2","diff"),
  ("Curve","DGS30-DGS5","5s30s","%","DGS30","DGS5","diff"),
  # CPI as a RATE so it can sit beside the policy rate; the panel holds
@@ -303,6 +351,22 @@ DERIVED = [
  # The 3-2-1 crack (three barrels of crude into two of gasoline and one of
  # distillate) has three legs, so it is built in fetch.py, not here.
 ]
+
+# 50- and 200-day moving averages, built in fetch.py as "<id>-MA50" and
+# "<id>-MA200" from each series' OWN trading days (the panel's forward-filled
+# holidays would otherwise count as sessions). The page marks where they cross.
+MA_KEYS = ["^GSPC", "^NDX", "^DJI", "DGS2", "DGS10", "NVDA", "ORCL"]
+
+# Cyclicals vs defensives, built in fetch.py as "CYC-DEF": the equal-weighted
+# (geometric mean) rebased sector ETFs of each side, divided. Sectors proposed
+# and accepted 2026-12-16; checked that day against Goldman's basket on ZeroHedge:
+# the direction of moves agreed (correlation 0.89), this one swings less.
+CYCLICALS = ["XLY", "XLI", "XLB", "XLF", "XLE"]
+DEFENSIVES = ["XLP", "XLU", "XLV"]
+
+# Fewest points a pull may return before it counts as a failure. 50 catches a
+# truncated download; a new listing legitimately has fewer.
+MIN_PTS = {"ANT": 5}
 
 # Futures contract months, generated from today's date so they roll forward on
 # their own. They used to be typed in by hand and went stale: by 2026-12 three

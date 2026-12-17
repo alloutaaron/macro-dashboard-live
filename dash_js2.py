@@ -354,15 +354,66 @@ put('sec-asiaeq',{title:'Precious metals and risk assets',
  .forEach(([k,t])=>put('sec-asiaeq-ind',{title:t,keys:[k],h:155}));
 
 // ---------------------------------------------------------------- AI
-put('sec-ai',{title:'Is AI paying a premium over the ordinary cycle?',
- keys:['SMH','AIQ','THNQ','QQQ','IWM','XLI'],rebase:true,h:250,
- note:'AI and semi baskets against the Nasdaq, small caps and industrials. Separation upward is the premium widening; convergence is it unwinding.'});
-put('sec-ai',{title:'Rotation inside the AI trade',
- keys:['SMH','XSD','IGV','WCLD','SKYY','DTCR','SRVR','GRID'],rebase:true,h:270,
- note:'Each leg as a tradeable ETF rather than a single name. SMH is cap-weighted semis, XSD equal-weight — the gap between them is how concentrated the rally is. Then software, cloud, datacentre infrastructure and REITs, and grid. There is no liquid memory-only ETF; XSD is the closest breadth proxy.'});
-put('sec-ai',{title:'The power constraint',
- keys:['XLU','VPU','GRID','NLR','URA','XLE','PAVE'],rebase:true,h:270,
- note:'Utilities and grid electrification are the direct read on datacentre load. Nuclear and uranium are the corner where hyperscaler PPAs concentrated, but XLU and GRID are the broader measure; XLE is fossil energy, a different trade.'});
+// A price with its 50- and 200-day averages, crosses marked. Colours fixed so
+// the averages read the same on every one of these charts.
+const maChart=(id,k,title,note)=>put(id,{title,keys:[k,k+'-MA50',k+'-MA200'],lead:k,
+ cross:[k+'-MA50',k+'-MA200'],cols:{[k]:CC[0],[k+'-MA50']:CC[4],[k+'-MA200']:CC[3]},h:230,
+ note:(note?note+' ':'')+'Averages are of the last 50 and 200 closes. A green dot is a golden cross (the 50-day rises above the 200-day), a red dot a death cross (it falls below).'});
+const RATIO='Rebased: the line is how far the first leg has gained (+) or lost (−) against the second over the range shown.';
+
+// ---------------------------------------------------------------- Treasuries: trend
+maChart('sec-rates-ma','DGS2','US 2-year Treasury yield and its trend',
+ 'Moving-average crosses on a yield are a momentum read traders use, not a standard macro signal.');
+maChart('sec-rates-ma','DGS10','US 10-year Treasury yield and its trend','');
+
+// ---------------------------------------------------------------- Credit and funding
+put('sec-credit',{title:'Investment-grade spreads (bp)',keys:['BAMLC0A0CM-BP','BAMLC0A4CBBB-BP'],h:220,
+ note:'Extra yield over Treasuries on US company bonds, ICE BofA option-adjusted spreads. BBB is the lowest investment-grade rung. ICE lets FRED publish only the last three years, so history starts Dec 2023 and grows from there.'});
+put('sec-credit',{title:'High-yield spreads (bp)',keys:['BAMLH0A1HYBB-BP','BAMLH0A0HYM2-BP'],h:220,
+ note:'BB is the top rung of high yield and ICE\'s version of the Ba spread ZeroHedge charts from Bloomberg (moves agreed, correlation 0.87, checked 2026-12-16). HY is the whole index.'});
+put('sec-credit',{title:'CCC and lower spread (bp)',keys:['BAMLH0A3HYC-BP'],h:220,
+ note:'The weakest borrowers, on their own chart: at over 1,000bp they would flatten every other spread.'});
+put('sec-credit',{title:'Commercial paper minus T-bill, 3 months (bp)',keys:['CP-BILL'],h:220,
+ note:'What strong financial companies pay to borrow for three months over the government. It widens when short-term funding is stressed.'});
+put('sec-credit',{title:'30-year mortgage rate minus 10-year Treasury (bp)',keys:['MORT-10Y'],h:220,minDays:120,
+ note:'Freddie Mac\'s weekly survey (Thursdays) against the same day\'s 10-year: one dot per week, not a daily line.'});
+
+// ---------------------------------------------------------------- US equities
+put('sec-useq',{title:'S&P 500, Nasdaq 100 and Dow',keys:['^GSPC','^NDX','^DJI'],rebase:true,h:260,
+ note:'Each index as % change since the start of the range shown, so their moves compare directly. YTD matches ZeroHedge\'s "normalized as of 31 Dec". Each index at its own level, with its trend, is below.'});
+maChart('sec-useq-ma','^GSPC','S&P 500 and its trend','');
+maChart('sec-useq-ma','^NDX','Nasdaq 100 and its trend','');
+maChart('sec-useq-ma','^DJI','Dow Jones Industrial and its trend','');
+put('sec-lead',{title:'Magnificent 7 vs the other 493',keys:['MAGS-XMAG'],rebase:true,h:220,
+ note:'MAGS (Roundhill Magnificent Seven ETF) divided by XMAG (Defiance Large Cap ex-Mag 7: the 500 largest US stocks without the seven). XMAG began Oct 2024. '+RATIO});
+put('sec-lead',{title:'Cyclicals vs Defensives',keys:['CYC-DEF'],rebase:true,h:220,
+ note:'Discretionary, Industrials, Materials, Financials and Energy against Staples, Utilities and Health Care, each side an equal weighting of its sector ETFs. Built here, not Goldman\'s basket: checked against it 2026-12-16, the moves agreed (correlation 0.89) but this swings less. '+RATIO});
+put('sec-lead',{title:'Energy stocks vs the S&P 500',keys:['XLE-SPX','XOP-SPX'],rebase:true,h:220,
+ note:'XLE is the large integrated oil companies; XOP the producers, which move more with the oil price. '+RATIO});
+put('sec-lead',{title:'Banks vs the S&P 500',keys:['BKX-SPX','KRE-SPX'],rebase:true,h:220,
+ note:'KBW Bank Index (large US banks) and KRE (regional banks). '+RATIO});
+
+// ---------------------------------------------------------------- AI
+put('sec-ai-names',{title:'Anthropic, Nvidia and Oracle since Anthropic listed',keys:['ANT','NVDA','ORCL'],
+ rebase:true,from:'ANT',h:230,
+ note:'% change from Anthropic\'s first close on 19 Nov 2026 (not its IPO price), so all three start together.'});
+maChart('sec-ai-names','NVDA','Nvidia and its trend','');
+maChart('sec-ai-names','ORCL','Oracle and its trend','');
+// Six ratios, one question each. Replaced (2026-12-17) three rebased charts of
+// 6-8 ETFs, several near-duplicates: daily moves of XLU/VPU, SMH/SOXX and
+// NLR/URA correlate 0.97-0.99 since 2024. Those series are still pulled.
+put('sec-ai',{title:'Is AI beating the average stock?',keys:['AIQ-RSP'],rebase:true,h:210,
+ note:'AIQ (AI & big data ETF) divided by the equal-weight S&P 500. The closest free stand-in for Goldman\'s AI vs ex-AI baskets; not checked against them. '+RATIO});
+put('sec-ai',{title:'Are chips leading tech?',keys:['SMH-QQQ'],rebase:true,h:210,
+ note:'Semiconductors (SMH) divided by the Nasdaq 100. '+RATIO});
+put('sec-ai',{title:'Is the chip rally broad or narrow?',keys:['XSD-SMH'],rebase:true,h:210,
+ note:'Equal-weight semis (XSD) divided by cap-weight (SMH). Falling means a few giants are carrying the sector. '+RATIO});
+put('sec-ai',{title:'Software vs chips',keys:['IGV-SMH'],rebase:true,h:210,
+ note:'Software (IGV) divided by semis (SMH). Rising means money moving from the builders of AI to its users. '+RATIO});
+put('sec-ai',{title:'Datacentre infrastructure vs the Nasdaq',keys:['DTCR-QQQ'],rebase:true,h:210,
+ note:'Datacentre and digital infrastructure (DTCR) divided by the Nasdaq 100. '+RATIO});
+put('sec-ai',{title:'The power trade',keys:['GRID-SPX','NLR-XLU'],rebase:true,h:210,
+ note:'Grid and electrification (GRID) against the S&P 500; nuclear and uranium (NLR) against ordinary utilities (XLU). '+RATIO});
 """
 
 JS2 += r"""
@@ -908,7 +959,11 @@ document.getElementById('foot').textContent=
 
 document.querySelector('.topbar').addEventListener('click',e=>{
   const b=e.target.closest('button[data-r]'); if(!b)return;
-  DEFAULT_SPAN=+b.dataset.r||0;
+  // YTD: calendar days back to 31 Dec of the year before the latest data,
+  // so the base is the last close of that year.
+  if(b.dataset.r==='ytd'){const y=+DATES[N-1].slice(0,4);
+    DEFAULT_SPAN=Math.round((Date.parse(DATES[N-1]+'T00:00:00Z')-Date.UTC(y-1,11,31))/864e5);}
+  else DEFAULT_SPAN=+b.dataset.r||0;
   document.querySelectorAll('.topbar button[data-r]').forEach(x=>
     x.setAttribute('aria-pressed',x===b?'true':'false'));
   charts.forEach(st=>{resetView(st);draw(st);});
