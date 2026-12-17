@@ -67,7 +67,7 @@ function fmt(v,u,d){ if(v==null||!isFinite(v))return '–';
   if(u==='pp'&&d==null) return v.toFixed(2);
   if(u==='mn') return (d!=null?v.toFixed(d):v.toFixed(2))+'mn';
   // spreads of 100bp and more are quoted in whole basis points ("241", not "241.0")
-  if(u==='bp'&&d==null&&Math.abs(v)>=100) return v.toFixed(0);
+  if(u==='bp'&&d==null) return v.toFixed(Math.abs(v)>=100?0:1);
   if(d!=null) return v.toFixed(d);
   const a=Math.abs(v);
   if(a>=10000)return v.toLocaleString(undefined,{maximumFractionDigits:0});

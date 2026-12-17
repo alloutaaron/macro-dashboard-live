@@ -451,6 +451,24 @@ def main():
             meta[key] = {"group": meta[k]["group"], "label": f"{n}-day average",
                          "unit": meta[k]["unit"], "invert": False, "src": "derived"}
 
+    # Hikes (or cuts) priced by the end of next year: the December fed funds
+    # contract's implied rate minus today's EFFR, in bp. Uses the LAST December
+    # in the strip. The Fed's 2027 calendar (checked 2026-12-17) has no December
+    # meeting, so the December contract is the rate after the year's final
+    # decision held all month; re-check that when the strip rolls to 2028.
+    zs = [c for c, _ in FF_MONTHS if c[0] == "Z" and f"ZQ{c}.CBT" in yc.columns]
+    if zs and "EFFR" in panel.columns:
+        zc = zs[-1]
+        z = (100 - yc[f"ZQ{zc}.CBT"].dropna())
+        z.index = pd.DatetimeIndex(z.index).tz_localize(None) if getattr(z.index, "tz", None) else z.index
+        z = z[z.index.dayofweek < 5]
+        panel["FF-YEAREND"] = ((z.reindex(panel.index) - panel["EFFR"]) * 100).round(1)
+        derived_legs["FF-YEAREND"] = ("EFFR",)
+        last_real["FF-YEAREND"] = str(z.index[-1])[:10] if len(z) else None
+        meta["FF-YEAREND"] = {"group": "Fed path", "unit": "bp", "invert": False, "src": "derived",
+                              "label": f"Priced by end-20{zc[1:]} (Dec-{zc[1:]} minus EFFR)",
+                              "contract": zc}
+
     # Cyclicals vs defensives: each side the geometric mean of its sector ETFs,
     # rebased to their common first day, one divided by the other.
     legs = CYCLICALS + DEFENSIVES
@@ -510,6 +528,23 @@ def main():
                               "implied": round(100 - float(s.iloc[-1]), 4),
                               "hist": [[d.strftime("%Y-%m-%d"), round(100 - float(v), 4)]
                                        for d, v in s.tail(260).items()]})
+    # ---- The same December contract every 15 minutes over the last week, so the
+    # page can show the within-day swings a daily close hides. Yahoo's bars,
+    # in steps of half a basis point; up to 3 hours old on the published site.
+    ffintra = {}
+    zs = [c for c, _ in FF_MONTHS if c[0] == "Z"]
+    if zs:
+        try:
+            import yfinance as yf
+            h = yf.Ticker(f"ZQ{zs[-1]}.CBT").history(period="7d", interval="15m")["Close"].dropna()
+            if len(h) >= 20:
+                ffintra = {"code": zs[-1],
+                           "bars": [[t.tz_convert("UTC").strftime("%Y-%m-%dT%H:%MZ"), round(100 - float(v), 4)]
+                                    for t, v in h.items()]}
+                print(f"  FF intraday Z{zs[-1][1:]}: {len(h)} bars to {h.index[-1]}")
+        except Exception as e:
+            print(f"  FF intraday failed: {type(e).__name__}")
+
     # ---- Brent futures curve
     curve = []
     for code, name in BRENT_MONTHS:
@@ -711,7 +746,7 @@ def main():
                             dict(zip(("srckey", "source", "source_url"),
                                      _resolve_source(c, meta[c].get("src", "derived"))))))
                  for c in panel.columns if c in meta},
-        "ffstrip": strip, "brentcurve": curve, "calendar": cal, "evhist": evhist,
+        "ffstrip": strip, "ffintra": ffintra, "brentcurve": curve, "calendar": cal, "evhist": evhist,
         # how far back the calendar window reaches, so the page can say so
         # instead of repeating the number as a literal
         "cal_back": CAL_BACK,

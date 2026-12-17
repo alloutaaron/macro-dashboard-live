@@ -500,6 +500,78 @@ put('sec-ai',{title:'The power trade',keys:['GRID-SPX','NLR-XLU'],rebase:true,h:
 """
 
 JS2 += r"""
+// ---------------------------------------------------------------- Fed path over time
+// Hikes priced by the end of next year: December fed funds contract minus EFFR
+// (fetch.py, FF-YEAREND), daily; and the same from 15-minute bars over the last
+// week (P.ffintra). The Bloomberg "Fed rate-change expectations" chart Aaron
+// tracks is this number; the daily close matched it to ~2bp on 10-16 Dec 2026.
+const FPREFS=[{y:50,label:'2 hikes',color:'#B3261E'},{y:25,label:'1 hike',color:'#B3261E'},
+              {y:-25,label:'1 cut',color:'#137A46'},{y:-50,label:'2 cuts',color:'#137A46'}];
+const FPSRC='<a href="https://finance.yahoo.com/quote/ZQ'+((M['FF-YEAREND']&&M['FF-YEAREND'].contract)||(P.ffintra&&P.ffintra.code)||'')+'.CBT/" target="_blank" rel="noopener">CME fed funds futures via Yahoo Finance</a> · '+
+  '<a href="https://fred.stlouisfed.org/series/EFFR" target="_blank" rel="noopener">EFFR, New York Fed via FRED</a>';
+if(M['FF-YEAREND']){const zc=M['FF-YEAREND'].contract||'';
+put('sec-fedpath',{title:'Fed moves priced by end-20'+zc.slice(1)+', daily',keys:['FF-YEAREND'],unit:'bp',h:240,
+ refs:FPREFS,src:FPSRC,
+ note:'The December 20'+zc.slice(1)+' fed funds contract’s implied rate minus today’s effective fed funds rate (EFFR), in basis points: '+
+  'how much the market expects the Fed to raise (above zero) or cut (below) by the end of 20'+zc.slice(1)+'. 25bp is one quarter-point move. '+
+  (zc==='Z27'?'The Fed’s 2027 calendar has no December meeting, so the December contract is the rate after the year’s last decision. ':
+   'If the Fed meets in December 20'+zc.slice(1)+', the December contract averages the rate before and after that meeting. ')+
+  'One value per day, the contract’s close; <b>the newest point is provisional</b> until Yahoo replaces the last trade with the day’s final price, which moved it 2bp on 16 Dec 2026.'});}
+
+(function(){
+  const host=document.getElementById('sec-fedpath'); const F=P.ffintra;
+  if(!host||!F||!F.bars||F.bars.length<20)return;
+  const effr=lastVal('EFFR'); if(effr==null)return;
+  const pts=F.bars.map(b=>({t:new Date(b[0].replace('Z',':00Z')),v:Math.round((b[1]-effr)*1000)/10}));
+  const sgt=d=>new Date(d.getTime()+8*3600e3);              // the page is read in Singapore
+  const DAY=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const c=document.createElement('div'); c.className='card';
+  c.innerHTML='<div class="chead"><h3>Fed moves priced by end-20'+F.code.slice(1)+', every 15 minutes</h3><p>The same measure as '+
+    'the daily chart beside it, from 15-minute bars over the last week, against the latest EFFR ('+effr.toFixed(2)+'%). '+
+    'Shows the within-day swings a daily close hides. The futures price moves in steps of half a basis point, so the '+
+    'line is stepped; the site rebuilds every 3 hours, so the last bar can be that old. Hours with no trading are '+
+    'squeezed out; dashed lines separate CME trading sessions, labelled with their New York date (a session opens '+
+    'at 07:00 SGT the morning of that date and closes at 06:00 SGT the next morning).</p></div>';
+  const body=document.createElement('div'); body.className='cbody';
+  const W=560,H=240,L=46,T=12,B=22,R=48;
+  const svg=el('svg',{viewBox:'0 0 '+W+' '+H}); body.appendChild(svg); c.appendChild(body);
+  const lg=document.createElement('div'); lg.className='legend'; c.appendChild(lg);
+  const sc=document.createElement('div'); sc.className='srcline'; sc.innerHTML='Source: '+FPSRC; c.appendChild(sc);
+  host.appendChild(c);
+  const vs=pts.map(p=>p.v); let lo=Math.min(...vs), hi=Math.max(...vs);
+  const pad=Math.max(2,(hi-lo)*.12); lo-=pad; hi+=pad;
+  const X=i=>L+i*(W-L-R)/Math.max(1,pts.length-1), Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
+  const nt=niceTicks(lo,hi,5);
+  nt.ticks.forEach(v=>{const y=Y(v);
+    svg.appendChild(el('line',{x1:L,y1:y,x2:W-R,y2:y,class:'gl'}));
+    const t=el('text',{x:L-6,y:y+3.5,'text-anchor':'end',class:'ax'}); t.textContent=v.toFixed(nt.dec); svg.appendChild(t);});
+  FPREFS.forEach(r=>{if(r.y<lo||r.y>hi)return; const y=Y(r.y);
+    svg.appendChild(el('line',{x1:L,y1:y,x2:W-R,y2:y,stroke:r.color,'stroke-width':1,'stroke-dasharray':'5 3',opacity:.7}));
+    const t=el('text',{x:W-R-4,y:y-3,'text-anchor':'end',class:'ax',fill:r.color}); t.textContent=r.label; svg.appendChild(t);});
+  // CME's session for date D opens at 17:00 Chicago on D-1: shift to New York
+  // time (UTC-5; the 1-hour daylight-saving error only moves the split within
+  // the closed hour) and roll anything from 18:00 on into the next date.
+  const sess=t=>{const d=new Date(t.getTime()-5*3600e3); if(d.getUTCHours()>=18)d.setUTCDate(d.getUTCDate()+1); return d;};
+  let prev=null, lastLbl=-1e9;
+  pts.forEach((p,i)=>{const d=sess(p.t), k=d.toISOString().slice(0,10);
+    if(k!==prev){prev=k; const x=X(i);
+      if(i>0)svg.appendChild(el('line',{x1:x,y1:T,x2:x,y2:H-B,stroke:'#8B95A3','stroke-width':1,'stroke-dasharray':'3 3',opacity:.6}));
+      const near=x>W-R-62;                      // the newest session: right-align so it is not clipped,
+      if((near?W-R-58:x)-lastLbl>=62){lastLbl=x; // and skip its label if that would hit the one before
+        const t=el('text',{x:near?W-R:x+3,y:H-7,'text-anchor':near?'end':'start',class:'ax'});
+        t.textContent=DAY[d.getUTCDay()]+' '+d.getUTCDate()+' '+MON[d.getUTCMonth()];
+        svg.appendChild(t);}}});
+  let dp=''; pts.forEach((p,i)=>{dp+=(i?'H'+X(i).toFixed(1)+'V':'M'+X(i).toFixed(1)+' ')+Y(p.v).toFixed(1)+' ';});
+  svg.appendChild(el('path',{d:dp,class:'ln',stroke:CC[0],'stroke-width':1.5}));
+  const last=pts[pts.length-1], ly=Y(last.v);
+  svg.appendChild(el('rect',{x:W-R+2,y:ly-8,width:R-4,height:16,rx:2,fill:CC[0]}));
+  const tt=el('text',{x:W-R+6,y:ly+4,class:'tag'}); tt.textContent=last.v.toFixed(1); svg.appendChild(tt);
+  const ld=sgt(last.t);
+  lg.innerHTML='<span class="lg"><i style="background:'+CC[0]+'"></i>Dec-'+F.code.slice(1)+' minus EFFR <b>'+last.v.toFixed(1)+'bp</b> <em>'+
+    String(ld.getUTCHours()).padStart(2,'0')+':'+String(ld.getUTCMinutes()).padStart(2,'0')+' SGT '+ld.getUTCDate()+' '+MON[ld.getUTCMonth()]+
+    '</em> · week range '+Math.min(...vs).toFixed(1)+' to '+Math.max(...vs).toFixed(1)+'bp</span>';
+})();
+
 // ---------------------------------------------------------------- FedWatch
 // CME's method: each meeting gets a CONDITIONAL probability of a 25bp move,
 // derived from the change in implied rate between consecutive contract months.
